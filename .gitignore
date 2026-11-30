@@ -1,0 +1,14 @@
+/build*/
+/out/
+/dist/
+/.idea/
+/.vscode/
+/.vs/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.user
+*.swp
+*.pyc
+__pycache__/

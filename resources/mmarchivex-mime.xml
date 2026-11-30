@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-might-magic-lod"><comment>Might and Magic LOD archive</comment><glob pattern="*.lod"/></mime-type>
+  <mime-type type="application/x-might-magic-snd"><comment>Might and Magic SND archive</comment><glob pattern="*.snd"/></mime-type>
+  <mime-type type="application/x-might-magic-vid"><comment>Might and Magic VID archive</comment><glob pattern="*.vid"/></mime-type>
+  <mime-type type="application/x-might-magic-pac"><comment>Might and Magic PAC archive</comment><glob pattern="*.pac"/></mime-type>
+  <mime-type type="application/x-might-magic-lwd"><comment>Might and Magic LWD archive</comment><glob pattern="*.lwd"/></mime-type>
+  <mime-type type="application/x-might-magic-hwl"><comment>Might and Magic HWL archive</comment><glob pattern="*.hwl"/></mime-type>
+  <mime-type type="application/x-might-magic-mm6"><comment>Might and Magic MM6 archive</comment><glob pattern="*.mm6"/></mime-type>
+  <mime-type type="application/x-might-magic-mm7"><comment>Might and Magic MM7 archive</comment><glob pattern="*.mm7"/></mime-type>
+  <mime-type type="application/x-might-magic-dod"><comment>Might and Magic DOD archive</comment><glob pattern="*.dod"/></mime-type>
+</mime-info>

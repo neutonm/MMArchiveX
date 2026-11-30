@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MMArchiveX
+Comment=Browse and edit Might and Magic game archives
+Exec=MMArchiveX %F
+Icon=mmarchivex
+Terminal=false
+Categories=Utility;Archiving;
+StartupNotify=true
+MimeType=application/x-might-magic-lod;application/x-might-magic-snd;application/x-might-magic-vid;application/x-might-magic-pac;application/x-might-magic-lwd;application/x-might-magic-hwl;application/x-might-magic-mm6;application/x-might-magic-mm7;application/x-might-magic-dod;
