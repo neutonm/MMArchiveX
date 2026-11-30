@@ -2,6 +2,8 @@
 
 A native, cross-platform alternative to MMArchive for Might and Magic modding. Built with C++17 and Qt 6, using [mmarch](https://github.com/might-and-magic/mmarch) as the archive backend.
 
+![MMArchiveX screenshot](resources/readme-screen1.jpg)
+
 ## Features
 
 - Browse, create, modify, optimize and compare archives; transfer resources between tabs.
