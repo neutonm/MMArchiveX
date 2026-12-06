@@ -75,6 +75,51 @@ WaveInfo waveInfo(const QByteArray &bytes) {
     }return info;
 }
 namespace {
+QImage decodeRgbPcx(const QString &path) {
+    constexpr qint64 byteLimit = 64 * 1024 * 1024;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > byteLimit) return {};
+
+    const auto header = file.read(128);
+    if (header.size() != 128 || !header.startsWith("\x0a\x05\x01\x08") || header.at(65) != 3)
+        return {};
+    const auto field = [&](int offset) { return qFromLittleEndian<quint16>(header.constData() + offset); };
+    const int width = field(8) - field(4) + 1;
+    const int height = field(10) - field(6) + 1;
+    const int planeStride = field(66);
+    const int rowBytes = 3 * planeStride;
+    if (width <= 0 || height <= 0 || planeStride < width ||
+        qint64(rowBytes) * height > byteLimit || qint64(width) * height * 4 > byteLimit)
+        return {};
+
+    const auto encoded = file.readAll();
+    QImage image(width, height, QImage::Format_RGB32);
+    if (image.isNull()) return {};
+    QByteArray row(rowBytes, Qt::Uninitialized);
+    qsizetype pos = 0;
+    for (int y = 0; y < height; ++y) {
+        // Some MM7 PCX files let an RLE run span adjacent color planes in a row.
+        for (int offset = 0; offset < rowBytes;) {
+            if (pos == encoded.size()) return {};
+            auto value = uchar(encoded.at(pos++));
+            int count = 1;
+            if ((value & 0xc0) == 0xc0) {
+                count = value & 0x3f;
+                if (!count || count > rowBytes - offset || pos == encoded.size()) return {};
+                value = uchar(encoded.at(pos++));
+            }
+            std::fill_n(row.data() + offset, count, char(value));
+            offset += count;
+        }
+        const auto *red = reinterpret_cast<const uchar *>(row.constData());
+        const auto *green = red + planeStride;
+        const auto *blue = green + planeStride;
+        auto *pixels = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < width; ++x) pixels[x] = qRgb(red[x], green[x], blue[x]);
+    }
+    return image;
+}
+
 WaveInfo probeAudioFile(const QString &path,const std::shared_ptr<std::atomic_bool> &cancel) {
     WaveInfo info;const auto exe=QStandardPaths::findExecutable("ffprobe");if(exe.isEmpty())return info;
     QProcess p;p.start(exe,{"-v","error","-select_streams","a:0","-show_entries","stream=codec_name,sample_rate,channels,bits_per_sample,bits_per_raw_sample","-of","json",path});if(!p.waitForStarted(1500))return info;
@@ -554,6 +599,15 @@ PreviewData loadPreview(const QString &backend, const QString &archive, const QS
         if (result.originalSize.isValid() && (result.originalSize.width() > 1600 || result.originalSize.height() > 1600))
             reader.setScaledSize(result.originalSize.scaled(1600, 1600, Qt::KeepAspectRatio));
         result.image = reader.read();
+        if (result.image.isNull() && ext == "pcx") {
+            result.image = decodeRgbPcx(f.absoluteFilePath());
+            if (!result.image.isNull()) {
+                result.originalSize = result.image.size();
+                result.fullColor = true;
+                if (result.image.width() > 1600 || result.image.height() > 1600)
+                    result.image = result.image.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::FastTransformation);
+            }
+        }
         if (result.image.isNull()) result.error = sprite && missingReference ? QString("No matching palette %1 available, or sprite could not be decoded.").arg(result.palette) : reader.errorString();
         else if (!result.originalSize.isValid()) result.originalSize=result.image.size();
     } else if (waveMagic || ext=="wav" || ext=="mp3" || ext=="ogg" || ext=="flac" || ext=="opus" || ext=="aiff") {

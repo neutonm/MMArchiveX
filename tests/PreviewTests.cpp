@@ -249,6 +249,44 @@ private slots:
         const auto spritePath=dir.filePath("sprites.lod"); QVERIFY(writeFile(spritePath,fixtureLod("sprites","sprite",sprite))); index=readLodIndex(spritePath); QVERIFY(index.error.isEmpty()); info=readPictureInfo(index,sprite,sprite.size()); QCOMPARE(info.palette,120); QCOMPARE(info.dimensions,QSize(2,2));
         const auto hwl=dir.filePath("d3dbitmap.hwl"); QVERIFY(writeFile(hwl,"not LOD")); QVERIFY(!readLodIndex(hwl).error.isEmpty());
     }
+    void pcxRunsAcrossColorPlanes() {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX fixture");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto archive = dir.filePath("icons.lod");
+        const auto cli = dir.filePath("fake mmarch");
+        QVERIFY(writeFile(archive, "dummy archive"));
+        QVERIFY(writeFile(cli, "#!/bin/sh\ncp \"$(dirname \"$0\")/Title.pcx\" \"$3/Title.pcx\"\n"));
+        QVERIFY(QFile::setPermissions(cli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+
+        QByteArray pcx(128, '\0');
+        pcx.replace(0, 4, QByteArray::fromHex("0a050108"));
+        put16(pcx, 8, 2);
+        put16(pcx, 10, 1);
+        pcx[65] = 3;
+        put16(pcx, 66, 4);
+        // Each four-byte plane contains three pixels and one padding byte.
+        // The first row spans red to green, and the second spans green to blue.
+        pcx += QByteArray::fromHex("0a141ec328323c46505a641516170018191ac31b1c00");
+        const auto imagePath = dir.filePath("Title.pcx");
+        QVERIFY(writeFile(imagePath, pcx));
+
+        const auto preview = loadPreview(cli, archive, "Title.pcx");
+        QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+        QCOMPARE(preview.originalSize, QSize(3, 2));
+        QCOMPARE(preview.image.size(), QSize(3, 2));
+        QCOMPARE(preview.image.pixelColor(0, 0), QColor(10, 40, 70));
+        QCOMPARE(preview.image.pixelColor(2, 0), QColor(30, 50, 90));
+        QCOMPARE(preview.image.pixelColor(0, 1), QColor(21, 24, 27));
+        QCOMPARE(preview.image.pixelColor(2, 1), QColor(23, 26, 28));
+
+        pcx.chop(3);
+        QVERIFY(writeFile(imagePath, pcx));
+        QVERIFY(loadPreview(cli, archive, "Title.pcx").image.isNull());
+#endif
+    }
     void previewSingleInvocation() {
 #ifdef Q_OS_WIN
         QSKIP("POSIX fixture");
