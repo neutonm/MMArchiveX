@@ -192,6 +192,15 @@ QString canonical(const QString &path) {
     const QFileInfo info(path); const auto c = info.canonicalFilePath();
     return c.isEmpty() ? info.absoluteFilePath() : c;
 }
+QString chooseArchiveDestination(QWidget *parent, const QString &caption,
+                                 const QString &suggestedPath, const QString &extension) {
+    // Native dialogs can append the filter's suffix even when the filename
+    // already has that extension in a different case.
+    auto path = QFileDialog::getSaveFileName(parent, caption, suggestedPath, "All files (*)",
+                                             nullptr, QFileDialog::DontConfirmOverwrite);
+    if (!path.isEmpty() && QFileInfo(path).suffix().isEmpty()) path += "." + extension;
+    return path;
+}
 }
 MainWindow::~MainWindow() {
     if (thumbTimer_) thumbTimer_->stop();
@@ -490,17 +499,18 @@ void MainWindow::createArchive() {
     if (type.endsWith("snd")) extension = "snd";
     if (type.endsWith("vid")) extension = "vid";
     if(type=="mm78save") extension="mm7"; else if(type=="mm6save") extension="mm6";
-    auto path = QFileDialog::getSaveFileName(this, "Create empty archive", QDir(QSettings().value("archive/lastDirectory", QDir::homePath()).toString()).filePath("new." + extension), "Archive (*." + extension + ");;All files (*)", nullptr, QFileDialog::DontConfirmOverwrite);
+    const auto directory = QDir(QSettings().value("archive/lastDirectory", QDir::homePath()).toString());
+    const auto path = chooseArchiveDestination(this, "Create empty archive", directory.filePath("new." + extension), extension);
     if (path.isEmpty()) return;
-    if (QFileInfo(path).suffix().isEmpty()) path += "." + extension;
     Request request{Operation::Create, QFileInfo(path).absoluteFilePath()}; request.archiveType = type;
     start(request);
 }
 void MainWindow::duplicateArchive(){
     if(busy_||archive_.isEmpty())return;
     const QFileInfo source(archive_);const auto suffix=source.suffix();
-    auto path=QFileDialog::getSaveFileName(this,"Save archive as / Duplicate",source.dir().filePath(source.completeBaseName()+"-copy."+suffix),"Archive (*."+suffix+")",nullptr,QFileDialog::DontConfirmOverwrite);
-    if(path.isEmpty())return;if(QFileInfo(path).suffix().isEmpty())path+="."+suffix;
+    const auto path = chooseArchiveDestination(this, "Save archive as / Duplicate",
+                                               source.dir().filePath(source.completeBaseName()+"-copy."+suffix), suffix);
+    if (path.isEmpty()) return;
     const QFileInfo target(path);if(target.exists()||target.isSymLink()||target.suffix().compare(suffix,Qt::CaseInsensitive)!=0){QMessageBox::warning(this,"Duplicate archive","Choose a new filename with the original extension. Existing files are not overwritten.");return;}
     Request r{Operation::Duplicate,archive_,{},target.absoluteFilePath(),false};r.expectedSize=source.size();r.expectedModified=source.lastModified();start(r);
 }
