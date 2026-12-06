@@ -95,6 +95,7 @@
 #include <QSortFilterProxyModel>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -520,6 +521,9 @@ void MainWindow::switchTab(int index) {
     if(!archive_.isEmpty()){gridScroll_[archive_]=grid_->verticalScrollBar()->value();tableScroll_[archive_]=view_->verticalScrollBar()->value();selectedNames_[archive_]=selection().value(0);}
     changingTab_ = true; previewTimer_->stop(); clearPreview(); invalidateDrag(); if(thumbCancel_) thumbCancel_->store(true); ++previewEpoch_;
     archive_ = index < 0 ? QString() : tabs_->tabData(index).toString();thumbnailStamp_=archive_.isEmpty()?QString():mmqt::previewKey(executable_,archive_,QString());
+    const auto displayPath = QDir::toNativeSeparators(archive_);
+    archivePathStatus_->setText(displayPath.isEmpty() ? QString() : QStringLiteral("| ") + displayPath);
+    archivePathStatus_->setToolTip(displayPath.isEmpty() ? QString() : Qt::convertFromPlainText(displayPath, Qt::WhiteSpacePre));
     model_->setEntries(listings_.value(archive_), extensions_.value(archive_),stats_.value(archive_)); search_->setText(filters_.value(archive_)); filterMode_->setCurrentIndex(filterModes_.value(archive_,0)); updateFilter();
     const auto selected=selectedNames_.value(archive_);if(!selected.isEmpty())for(int r=0;r<proxy_->rowCount();++r){const auto i=proxy_->index(r,0);if(i.data(Qt::UserRole).toString()==selected){view_->selectionModel()->setCurrentIndex(i,QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);break;}}
     view_->verticalScrollBar()->setValue(tableScroll_.value(archive_));grid_->verticalScrollBar()->setValue(gridScroll_.value(archive_));const auto tabPath=archive_;QTimer::singleShot(0,this,[this,tabPath]{if(archive_==tabPath){view_->verticalScrollBar()->setValue(tableScroll_.value(tabPath));grid_->verticalScrollBar()->setValue(gridScroll_.value(tabPath));}});

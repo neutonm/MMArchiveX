@@ -160,6 +160,7 @@ private:
     QSortFilterProxyModel *proxy_ = nullptr;
     QLineEdit *search_ = nullptr;
     QLabel *status_ = nullptr;
+    QLabel *archivePathStatus_ = nullptr;
     QLabel *backendStatus_ = nullptr;
     QProgressBar *progress_ = nullptr;
     QAction *open_ = nullptr, *refresh_ = nullptr, *add_ = nullptr, *extract_ = nullptr,

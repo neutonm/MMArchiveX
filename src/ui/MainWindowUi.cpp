@@ -91,6 +91,7 @@
 #include <QSortFilterProxyModel>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStylePainter>
 #include <QTimer>
 #include <QToolBar>
 #include <QStyle>
@@ -104,6 +105,22 @@
 #endif
 using mmqt::Operation;
 using mmqt::Request;
+
+namespace {
+class ArchivePathLabel final : public QLabel {
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QStylePainter painter(this);
+        const auto area = contentsRect();
+        const auto path = fontMetrics().elidedText(text(), Qt::ElideMiddle, area.width());
+        painter.drawItemText(area, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                             palette(), isEnabled(), path, foregroundRole());
+    }
+};
+}
 
 void MainWindow::buildUi() {
     setAcceptDrops(true); setWindowTitle("MMArchiveX"); resize(850, 560);
@@ -413,8 +430,13 @@ void MainWindow::buildUi() {
     browser_->setAccessibleDescription("Drop archives to open tabs; drop other files to add or replace resources.");
     setCentralWidget(central);
     status_ = new QLabel(this); backendStatus_ = new QLabel(this); progress_ = new QProgressBar(this);
+    archivePathStatus_ = new ArchivePathLabel(this);
+    archivePathStatus_->setTextFormat(Qt::PlainText);
+    archivePathStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    statusBar()->addWidget(status_);
+    statusBar()->addWidget(archivePathStatus_, 1);
     progress_->setRange(0, 0); progress_->setFixedWidth(100); progress_->setTextVisible(false); progress_->hide();
-    statusBar()->addWidget(status_, 1); statusBar()->addPermanentWidget(progress_);cancelOperation_=new QPushButton("Cancel",this);cancelOperation_->hide();statusBar()->addPermanentWidget(cancelOperation_);statusBar()->addPermanentWidget(backendStatus_);
+    statusBar()->addPermanentWidget(progress_);cancelOperation_=new QPushButton("Cancel",this);cancelOperation_->hide();statusBar()->addPermanentWidget(cancelOperation_);statusBar()->addPermanentWidget(backendStatus_);
     connect(cancelOperation_,&QPushButton::clicked,this,[this]{if(operationCancel_){operationCancel_->store(true);cancelOperation_->setEnabled(false);status_->setText("Cancelling at next safe point…");}});
     operationTimer_=new QTimer(this); auto *elapsed=operationTimer_;elapsed->setInterval(500);connect(elapsed,&QTimer::timeout,this,[this]{if(!busy_||!operationClock_.isValid())return;static const QStringList names{"Detect backend","List archive","Import resources","Extract resources","Delete resources","Rename resource","Batch rename","Create archive","Compare archives","Merge archives","Restore backup","Optimize archive","Transfer resources","Duplicate archive"};status_->setText(QString("%1 — %2 s%3").arg(names.value(int(pending_.operation))).arg(operationClock_.elapsed()/1000).arg(operationCancel_&&operationCancel_->load()?QString(" (cancelling)"):QString()));});
     maintenance->addSeparator();
