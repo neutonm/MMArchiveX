@@ -9,7 +9,9 @@ namespace mmqt {
 // Read-only index for classic MM and Heroes LOD containers. No writes to archive.
 struct LodEntry { QString name; qint64 offset = 0, size = 0, unpackedSize = 0; QByteArray directoryFields; };
 struct LodIndex { QString kind, error; int nameSize = 0; QList<LodEntry> entries; };
-LodIndex readLodIndex(const QString &path);
+// Request a repair plan only for a single MMVI icons chapter.
+struct IconsDirectoryOrder { qint64 offset = 0; QByteArray original, sorted; };
+LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair = nullptr);
 QByteArray readLodBytes(const QString &path, const LodEntry &entry, qint64 start, qint64 count);
 struct PictureInfo { QSize dimensions; int palette = -1; bool fullColor = false; };
 PictureInfo readPictureInfo(const LodIndex &index, const QByteArray &header, qint64 storedSize);

@@ -27,6 +27,89 @@ private slots:
         QVERIFY(MMArchBackend::safeName("name with spaces.txt"));
         for (const auto &name : QStringList{"", "../x", "*", "x?.txt", "a\\b", "--ec", ".", "..", "x\ny"}) QVERIFY(!MMArchBackend::safeName(name));
     }
+    void repairDirectoryOrder() {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX mmarch list fixture");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("loc.ICONS.LOD");
+        const auto cli = dir.filePath("mmarch");
+        QVERIFY(writeFile(cli, "#!/bin/sh\n[ \"$1\" = list ]\n"));
+        QVERIFY(QFile::setPermissions(cli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        constexpr int table = 304, count = 5, stride = 32;
+        QByteArray header(table, '\0');
+        header.replace(0, 4, QByteArray("LOD\0", 4));
+        header.replace(4, 4, "MMVI");
+        header.replace(256, 5, "icons");
+        qToLittleEndian<quint32>(1, header.data() + 172);
+        qToLittleEndian<quint32>(table, header.data() + 272);
+        qToLittleEndian<quint32>(count * stride + count, header.data() + 276);
+        qToLittleEndian<quint16>(count, header.data() + 284);
+        const QList<QByteArray> names{"Beta", "Zoo", QByteArray(1, char(0xe0)), QByteArray(1, char(0xc0)), "Arrus.FNT"};
+        QList<QByteArray> records;
+        for (int i = 0; i < count; ++i) {
+            QByteArray row(stride, char(40 + i)); // Nonzero name padding and opaque fields.
+            row.replace(0, names[i].size(), names[i]);
+            row[names[i].size()] = '\0';
+            qToLittleEndian<quint32>(count * stride + i, row.data() + 16);
+            qToLittleEndian<quint32>(1, row.data() + 20);
+            records << row;
+        }
+        const auto original = header + records.join("") + "12345trailing bytes";
+        auto findsArrus = [&](const QByteArray &bytes) {
+            int lo = 0, hi = count;
+            while (lo < hi) {
+                const int mid = (lo + hi) / 2;
+                const auto field = bytes.mid(table + stride * mid, 16);
+                const auto name = field.left(field.indexOf('\0')).toLower();
+                if (name == "arrus.fnt") return true;
+                if (name < "arrus.fnt") lo = mid + 1;
+                else hi = mid;
+            }
+            return false;
+        };
+        QVERIFY(!findsArrus(original));
+        QVERIFY(writeFile(path, original));
+        const MMArchBackend backend(cli);
+        const Request request{Operation::RepairDirectoryOrder, path};
+        auto result = backend.execute(request);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        const auto repaired = readFile(path);
+        QVERIFY(findsArrus(repaired));
+        QCOMPARE(repaired, header + records[4] + records[0] + records[1] + records[3] + records[2] + "12345trailing bytes");
+        const auto backups = MMArchBackend::backupFiles(path, {});
+        QCOMPARE(backups.size(), 1);
+        QCOMPARE(readFile(backups.first()), original);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(1234567890), QFileDevice::FileModificationTime));
+        file.close();
+        const auto stamp = QFileInfo(path).lastModified();
+        result = backend.execute(request);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QVERIFY(result.message.contains("already sorted"));
+        QCOMPARE(QFileInfo(path).lastModified(), stamp);
+        QCOMPARE(readFile(path), repaired);
+
+        for (int invalid = 0; invalid < 5; ++invalid) {
+            auto bad = original;
+            switch (invalid) {
+            case 0: bad.replace(table + stride, 5, QByteArray("bETA\0", 5)); break;
+            case 1: bad.replace(table, 16, QByteArray(16, 'x')); break;
+            case 2: qToLittleEndian<quint32>(0, bad.data() + table + 16); break;
+            case 3: bad.replace(4, 6, "MMVIII"); break;
+            case 4: bad.replace(256, 5, "other"); break;
+            }
+            QVERIFY(writeFile(path, bad));
+            result = backend.execute(request);
+            QVERIFY(!result.ok);
+            if (invalid == 0) QVERIFY(result.error.contains("Duplicate"));
+            QCOMPARE(readFile(path), bad);
+        }
+        QCOMPARE(MMArchBackend::backupFiles(path, {}), backups);
+#endif
+    }
     void backupAndRestore() {
 #ifdef Q_OS_WIN
         QSKIP("POSIX fixture");

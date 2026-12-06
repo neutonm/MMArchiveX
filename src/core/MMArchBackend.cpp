@@ -135,6 +135,7 @@ Result MMArchBackend::execute(const Request &r) const {
     if (!info.isFile() || !info.isReadable() || r.archive.contains('*')) return failure("Archive is not a readable regular file or contains a wildcard.");
     switch (r.operation) {
     case Operation::List: return list(r.archive);
+    case Operation::RepairDirectoryOrder: return repairDirectoryOrder(r);
     case Operation::Duplicate: return duplicate(r);
     case Operation::Compare: {
         if (r.files.size() != 1 || !QFileInfo(r.files.first()).isFile() || r.files.first().contains('*')) return failure("Select a readable second archive.");
@@ -220,6 +221,47 @@ Result MMArchBackend::create(const Request &r) const {
     if (!QFile::rename(work, r.archive)) return failure("Cannot publish new archive (destination may already exist).");
     return success("Created " + r.archive, check.entries);
 }
+Result MMArchBackend::repairDirectoryOrder(const Request &r) const {
+    QLockFile lock(r.archive + ".mmarchiveqt.lock");
+    if (!lock.tryLock(0)) return failure("Cannot lock archive for directory repair.");
+    const QFileInfo source(r.archive);
+    if (source.isSymLink() || !source.isWritable() || source.suffix().compare("lod", Qt::CaseInsensitive) != 0)
+        return failure("Directory repair requires a writable MMVI icons LOD.");
+    const auto size = source.size();
+    const auto modified = source.lastModified();
+    if (r.expectedSize >= 0 && (r.expectedSize != size || r.expectedModified != modified))
+        return failure("Archive changed before directory repair.");
+
+    IconsDirectoryOrder order;
+    const auto index = readLodIndex(r.archive, &order);
+    if (!index.error.isEmpty()) return failure(index.error);
+    if (order.original == order.sorted) {
+        auto result = list(r.archive);
+        if (result.ok) result.message = "Directory already sorted.";
+        return result;
+    }
+
+    QTemporaryDir stage(source.absolutePath() + "/.mmarchivex-XXXXXX");
+    const auto work = stage.filePath(source.fileName());
+    if (!stage.isValid() || !QFile::copy(r.archive, work)) return failure("Cannot stage archive for directory repair.");
+    QFile file(work);
+    if (!file.open(QIODevice::ReadWrite) || !file.seek(order.offset) || file.read(order.original.size()) != order.original)
+        return failure("Cannot verify the staged directory.");
+    if (!file.seek(order.offset) || file.write(order.sorted) != order.sorted.size() || !file.flush())
+        return failure("Cannot write the sorted directory.");
+    file.close();
+    auto result = list(work);
+    if (!result.ok) return result;
+    result.message = QString("Repaired directory order for %1 entries.").arg(index.entries.size());
+    result = commitStaged(r, work, size, modified, result);
+    if (result.ok) {
+        const auto reloaded = list(r.archive);
+        if (reloaded.ok) result.entries = reloaded.entries;
+        else result.message += "\nCould not reload the repaired archive: " + reloaded.error;
+    }
+    return result;
+}
+
 Result MMArchBackend::modify(const Request &r) const {
     if (isSpecialArchive(r.archive)) return failure("LWD/HWL archives are read-only in this version.");
     const QFileInfo original(r.archive);
@@ -407,6 +449,12 @@ Result MMArchBackend::modify(const Request &r) const {
         if (!after.entries.contains(r.files[1]) || after.entries.size() != before.entries.size()) return failure("Rename could not be verified; check archive name limits.");
         if (r.files[0].compare(r.files[1], Qt::CaseInsensitive) != 0 && after.entries.contains(r.files[0], Qt::CaseInsensitive)) return failure("Old name still exists after rename.");
     }
+    const auto message=r.operation==Operation::Optimize?QString("Archive optimized: %1 bytes reclaimed. Stored resources unchanged.").arg(originalSize-QFileInfo(work).size()):QString("Archive updated.");
+    return commitStaged(r, work, originalSize, originalModified, success(message, after.entries));
+}
+
+Result MMArchBackend::commitStaged(const Request &r, const QString &work, qint64 originalSize,
+                                   const QDateTime &originalModified, Result result) const {
     const QFileInfo now(r.archive);
     if (now.size() != originalSize || now.lastModified() != originalModified) return failure("Archive changed externally; original was not overwritten.");
     if(cancelled())return failure("Operation cancelled; original archive unchanged.");
@@ -422,8 +470,8 @@ Result MMArchBackend::modify(const Request &r) const {
     if (!publish(work, r.archive, error, cancel_, originalSize, originalModified)) return failure("Could not commit archive: " + error + (backup.isEmpty() ? QString() : "\nBackup: " + backup));
     QString warning;
     if(!backup.isEmpty()&&r.backupLimit>0){auto files=backupFiles(r.archive,r.backupDirectory);files.removeAll(backup);while(files.size()>=r.backupLimit){const auto old=files.takeLast();if(!QFile::remove(old))warning+="\nCould not remove old backup: "+old;}}
-    const auto message=r.operation==Operation::Optimize?QString("Archive optimized: %1 bytes reclaimed. Stored resources unchanged.").arg(originalSize-QFileInfo(r.archive).size()):QString("Archive updated.");
-    return success(message+(backup.isEmpty()?QString():" Backup: "+backup)+warning, after.entries);
+    result.message += (backup.isEmpty() ? QString() : " Backup: " + backup) + warning;
+    return result;
 }
 Result MMArchBackend::restore(const Request &r) const {
     const QFileInfo original(r.archive);if(isSpecialArchive(r.archive)||original.isSymLink()||!original.isWritable())return failure("Archive is not writable.");

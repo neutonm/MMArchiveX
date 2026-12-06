@@ -17,6 +17,9 @@ private:
     Result duplicate(const Request &request) const;
     Result create(const Request &request) const;
     Result list(const QString &archive) const;
+    Result repairDirectoryOrder(const Request &request) const;
+    Result commitStaged(const Request &request, const QString &work, qint64 originalSize,
+                        const QDateTime &originalModified, Result result) const;
     Result modify(const Request &request) const;
     Result extract(const Request &request) const;
     Result restore(const Request &request) const;

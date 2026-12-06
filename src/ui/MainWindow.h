@@ -81,6 +81,7 @@ private:
     void compareArchives();
     void mergeArchives();
     void optimizeArchive();
+    void repairDirectoryOrder();
     void copyResources(bool cut);
     void pasteResources();
     void importWithPalette();
@@ -127,6 +128,7 @@ private:
     QStringList openQueue_;
     QMenu *recentMenu_ = nullptr;
     QAction *fullPreview_ = nullptr;
+    QAction *repairOrder_ = nullptr;
     QAction *optimize_ = nullptr, *copyResources_ = nullptr, *cutResources_ = nullptr, *pasteResources_ = nullptr;
     QString clipboardArchive_;
     QStringList clipboardNames_;

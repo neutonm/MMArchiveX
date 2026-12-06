@@ -17,7 +17,7 @@ quint16 u16(const QByteArray &b, int i) { return qFromLittleEndian<quint16>(b.co
 QString fixed(const QByteArray &b, int start, int n) { auto s=b.mid(start,n); const auto end=s.indexOf('\0'); if(end>=0) s.truncate(end); return QString::fromLatin1(s); }
 }
 bool isSpecialArchive(const QString &path) { const auto ext=QFileInfo(path).suffix().toLower(); return ext=="lwd" || ext=="hwl"; }
-LodIndex readLodIndex(const QString &path) {
+LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
     LodIndex out; QFile file(path);
     auto fail=[&](const QString &e){ out.entries.clear(); out.error=e; return out; };
     if(!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
@@ -34,14 +34,45 @@ LodIndex readLodIndex(const QString &path) {
     else return fail("Unsupported LOD version.");
     if(count>200000 || table>file.size() || count*stride>file.size()-table || !file.seek(table)) return fail("Invalid LOD directory.");
     const auto directory=file.read(count*stride); if(directory.size()!=count*stride) return fail("Incomplete directory.");
+    qint64 chapterEnd = file.size();
+    QMap<QByteArray, QByteArray> records;
+    if (repair) {
+        if (version != "MMVI" || out.kind != "icons" || stride != 32)
+            return fail("Directory repair requires a single MMVI icons chapter.");
+        const qint64 chapterSize = u32(header, 276);
+        if (chapterSize < directory.size() || chapterSize > file.size() - table)
+            return fail("Invalid icons chapter length.");
+        chapterEnd = table + chapterSize;
+    }
     QSet<QString> names;
     for(qint64 i=0;i<count;++i) {
         const auto row=directory.mid(i*stride,stride); LodEntry e;
         e.name=fixed(row,0,out.nameSize); e.offset=base+u32(row,out.nameSize); e.size=u32(row,out.nameSize+4);
         e.directoryFields=row.mid(out.nameSize+8);
         if(out.kind=="heroes") { e.unpackedSize=e.size; if(u32(row,28)) e.size=u32(row,28); }
-        if(e.name.isEmpty() || names.contains(e.name.toCaseFolded()) || e.offset<table+count*stride || e.offset>file.size() || e.size>file.size()-e.offset) return fail("Invalid or duplicate LOD entry: "+e.name);
-        names.insert(e.name.toCaseFolded()); out.entries.append(e);
+        if (e.name.isEmpty() || e.offset < table + count*stride || e.offset > chapterEnd || e.size > chapterEnd - e.offset)
+            return fail("Invalid LOD entry: " + e.name);
+        if (repair) {
+            const auto end = row.indexOf('\0');
+            if (end < 0 || end >= out.nameSize) return fail("Unterminated icons entry name: " + e.name);
+            auto key = row.left(end);
+            for (char &ch : key)
+                if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+            if (records.contains(key)) return fail("Duplicate icons directory name: " + e.name);
+            records.insert(key, row);
+        } else {
+            const auto key = e.name.toCaseFolded();
+            if (names.contains(key)) return fail("Duplicate LOD entry: " + e.name);
+            names.insert(key);
+        }
+        out.entries.append(e);
+    }
+    if (repair) {
+        repair->offset = table;
+        repair->original = directory;
+        repair->sorted.clear();
+        repair->sorted.reserve(directory.size());
+        for (const auto &record : records) repair->sorted += record;
     }
     return out;
 }

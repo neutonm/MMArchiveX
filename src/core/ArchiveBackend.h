@@ -5,7 +5,7 @@
 #include <QHash>
 
 namespace mmqt {
-enum class Operation { Version, List, Add, Extract, Remove, Rename, BatchRename, Create, Compare, Merge, Restore, Optimize, Transfer, Duplicate };
+enum class Operation { Version, List, Add, Extract, Remove, Rename, BatchRename, Create, Compare, Merge, Restore, Optimize, Transfer, Duplicate, RepairDirectoryOrder };
 struct Request {
     Operation operation = Operation::List;
     QString archive;

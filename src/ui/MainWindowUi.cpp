@@ -157,6 +157,7 @@ void MainWindow::buildUi() {
     copyImage_ = action("Copy image", "edit-copy"); copyImage_->setEnabled(false);
     compare_ = action("Compare archives…", "document-properties");
     merge_ = action("Merge another archive into this one…", "document-import");
+    repairOrder_ = action("Repair Directory Order…", "document-edit");
     optimize_ = action("Compress / Optimize archive…", "document-save");
     copyResources_ = action("Copy resources", "edit-copy", QKeySequence::Copy);
     cutResources_ = action("Cut resources", "edit-cut", QKeySequence::Cut);
@@ -192,7 +193,7 @@ void MainWindow::buildUi() {
     file->addSeparator(); file->addActions({duplicate_,closeTab_}); file->addSeparator();
     auto *quit = action("&Quit", "application-exit", QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close); file->addAction(quit);
-    edit->addActions({refresh_,statistics_,optimize_});
+    edit->addActions({refresh_,statistics_,optimize_,repairOrder_});
     edit->addSeparator(); edit->addActions({add_,replace_,extract_,extractAll_});
     edit->addSeparator(); edit->addActions({copyResources_,cutResources_,pasteResources_,rename_,batchRename_,remove_});
     edit->addSeparator();
@@ -438,7 +439,7 @@ void MainWindow::buildUi() {
     progress_->setRange(0, 0); progress_->setFixedWidth(100); progress_->setTextVisible(false); progress_->hide();
     statusBar()->addPermanentWidget(progress_);cancelOperation_=new QPushButton("Cancel",this);cancelOperation_->hide();statusBar()->addPermanentWidget(cancelOperation_);statusBar()->addPermanentWidget(backendStatus_);
     connect(cancelOperation_,&QPushButton::clicked,this,[this]{if(operationCancel_){operationCancel_->store(true);cancelOperation_->setEnabled(false);status_->setText("Cancelling at next safe point…");}});
-    operationTimer_=new QTimer(this); auto *elapsed=operationTimer_;elapsed->setInterval(500);connect(elapsed,&QTimer::timeout,this,[this]{if(!busy_||!operationClock_.isValid())return;static const QStringList names{"Detect backend","List archive","Import resources","Extract resources","Delete resources","Rename resource","Batch rename","Create archive","Compare archives","Merge archives","Restore backup","Optimize archive","Transfer resources","Duplicate archive"};status_->setText(QString("%1 — %2 s%3").arg(names.value(int(pending_.operation))).arg(operationClock_.elapsed()/1000).arg(operationCancel_&&operationCancel_->load()?QString(" (cancelling)"):QString()));});
+    operationTimer_=new QTimer(this); auto *elapsed=operationTimer_;elapsed->setInterval(500);connect(elapsed,&QTimer::timeout,this,[this]{if(!busy_||!operationClock_.isValid())return;static const QStringList names{"Detect backend","List archive","Import resources","Extract resources","Delete resources","Rename resource","Batch rename","Create archive","Compare archives","Merge archives","Restore backup","Optimize archive","Transfer resources","Duplicate archive","Repair directory order"};status_->setText(QString("%1 — %2 s%3").arg(names.value(int(pending_.operation))).arg(operationClock_.elapsed()/1000).arg(operationCancel_&&operationCancel_->load()?QString(" (cancelling)"):QString()));});
     maintenance->addSeparator();
     auto *restoreAction=maintenance->addAction("Browse / restore backups…",this,&MainWindow::restoreBackup);
     restoreBackups_=restoreAction;
@@ -456,6 +457,7 @@ void MainWindow::buildUi() {
     connect(copyImage_, &QAction::triggered, this, [this]{if(!displayedPreview_.image.isNull()&&selection().size()==1&&displayedResource_==selection().first())QApplication::clipboard()->setImage(displayedPreview_.image);});
     connect(compare_, &QAction::triggered, this, &MainWindow::compareArchives);
     connect(merge_, &QAction::triggered, this, &MainWindow::mergeArchives);
+    connect(repairOrder_, &QAction::triggered, this, &MainWindow::repairDirectoryOrder);
     connect(optimize_,&QAction::triggered,this,&MainWindow::optimizeArchive);
     connect(copyResources_,&QAction::triggered,this,[this]{copyResources(false);});
     connect(cutResources_,&QAction::triggered,this,[this]{copyResources(true);});

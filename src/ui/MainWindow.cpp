@@ -460,6 +460,7 @@ void MainWindow::refreshActions() {
     animation_->setEnabled(ready && count>0 && std::all_of(selected.cbegin(), selected.cend(), [this](const QString &name){return animationImage(name);}));
     if (compatVideo_) compatVideo_->setEnabled(ready && count==1 && directPlayback_ && displayedResource_==selected.value(0)); dependencies_->setEnabled(ready);
     paletteManager_->setEnabled(ready); statistics_->setEnabled(ready); batchRename_->setEnabled(writable && count>1);
+    repairOrder_->setEnabled(writable && archive_.endsWith(".lod", Qt::CaseInsensitive));
     optimize_->setEnabled(writable);duplicate_->setEnabled(ready);
     copyResources_->setEnabled(ready&&count>0&&!mmqt::isSpecialArchive(archive_));cutResources_->setEnabled(writable&&count>0);
     pasteResources_->setEnabled(writable&&!clipboardNames_.isEmpty()&&clipboardArchive_!=archive_);
@@ -1133,6 +1134,18 @@ void MainWindow::resourceProperties(){
     if(currentPreview){if(displayedPreview_.fontHeight>0){add("Font glyph height",QString::number(displayedPreview_.fontHeight)+" px");add("Font glyph slots with width",QString::number(displayedPreview_.fontGlyphs));add("Font character range",QString("%1–%2").arg(displayedPreview_.fontFirst).arg(displayedPreview_.fontLast));}if(!displayedPreview_.paletteStatus.isEmpty())add("Preview palette status",displayedPreview_.paletteStatus);if(!displayedPreview_.error.isEmpty())add("Preview diagnostic",displayedPreview_.error);if(displayedPreview_.video||displayedPreview_.audio){const auto md=player_->metaData();add("Playback duration",QString::number((smackerPlayer_&&smackerPlayer_->active()?smackerPlayer_->durationMs():player_->duration())/1000.0,'f',3)+" s");if(displayedPreview_.video)add("Video",imageInfo_->text());const auto codec=md.stringValue(QMediaMetaData::AudioCodec);if(!codec.isEmpty())add("Playback audio codec",codec);}}
     text->setPlainText(lines.join('\n'));auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);l->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);d.exec();
 }
+void MainWindow::repairDirectoryOrder() {
+    if (busy_ || archive_.isEmpty()) return;
+    if (editArchive_ == archive_ && !editFile_.isEmpty() && fileHash(editFile_) != editHash_) {
+        QMessageBox::warning(this, "Unimported edits", "Reimport your edited resource before repairing the directory.");
+        return;
+    }
+    if (QMessageBox::question(this, "Repair Directory Order",
+            "Check the MMVI icons directory and sort its entries for game lookup?",
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+    start({Operation::RepairDirectoryOrder, archive_, {}, {}, backup_->isChecked()});
+}
+
 void MainWindow::optimizeArchive(){
     if(busy_||archive_.isEmpty())return;
     const bool backup=QSettings().value("archive/backupOptimize",true).toBool();
