@@ -1,1 +1,6 @@
-<RCC><qresource prefix="/icons"><file>mmarchivex.svg</file></qresource></RCC>
+<RCC>
+  <qresource prefix="/icons">
+    <file>mmarchivex.svg</file>
+    <file>mmarchivex.png</file>
+  </qresource>
+</RCC>
