@@ -141,6 +141,22 @@ QString decodePreview(const QByteArray &bytes, const QString &encoding) {
     for (unsigned char ch : bytes) text.append(QChar(ch < 128 ? ushort(ch) : table[ch-128]));
     return text;
 }
+auto textEncoder(const QString &encoding) {
+    // Build the inverse of the existing single-byte decode tables; undefined bytes are rejected.
+    QHash<QChar, char> inverse;
+    if (encoding != "UTF-8") {
+        for (int i = 0; i < 256; ++i) {
+            const auto decoded = decodePreview(QByteArray(1, char(i)), encoding);
+            if (decoded.size() == 1 && decoded[0] != QChar(0xfffd)) inverse.insert(decoded[0], char(i));
+        }
+    }
+    return [encoding, inverse](const QString &text, QByteArray &out) {
+        out.clear();
+        if (encoding == "UTF-8") { out = text.toUtf8(); return QString::fromUtf8(out) == text; }
+        for (QChar c : text) { if (!inverse.contains(c)) return false; out.append(inverse.value(c)); }
+        return true;
+    };
+}
 QByteArray fileHash(const QString &path) {
     QFile f(path); if (!f.open(QIODevice::ReadOnly)) return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -696,7 +712,29 @@ void MainWindow::renderPreview(const mmqt::PreviewData &data) {
         previewLabel_->setPreviewImage(data.image,target,stretch_->isChecked()); previewLabel_->setToolTip(QString("%1 — %2 × %3").arg(data.name).arg(data.originalSize.width()).arg(data.originalSize.height())); preview_->setCurrentIndex(0); return;
     }
     QString text;
-    if (data.text) { text = decodePreview(data.bytes, encoding_->currentText()); if (data.truncated) text += "\n\n[Preview truncated at 512 KiB]"; }
+    if (data.text) {
+        text = decodePreview(data.bytes, encoding_->currentText());
+        if (tablePreview_) {
+            preview_->removeWidget(tablePreview_);
+            tablePreview_->deleteLater();
+            tablePreview_ = nullptr;
+        }
+        if (tablePreviewAction_->isChecked()) {
+            std::function<bool(const QString &)> save;
+            if (!data.truncated && tableEdit_->isEnabled())
+                save = [this](const QString &value) { return savePreviewTable(value); };
+            tablePreview_ = createSpreadsheetPreview(preview_, data.name, text, save);
+            if (tablePreview_) {
+                preview_->addWidget(tablePreview_);
+                preview_->setCurrentWidget(tablePreview_);
+                imageInfo_->setText(data.truncated ? tr("Table preview truncated at 512 KiB. Open Table to edit the full resource.")
+                                                   : tr("Tab-delimited data table"));
+                imageInfo_->setToolTip(QString());
+                return;
+            }
+        }
+        if (data.truncated) text += "\n\n[Preview truncated at 512 KiB]";
+    }
     else {
         text = QString("%1 — %2 bytes\n\n").arg(data.name).arg(data.size);
         for (qsizetype i = 0; i < data.bytes.size(); i += 16) {
@@ -912,24 +950,52 @@ void MainWindow::editBuiltin(bool table) {
     if (!texts.contains(QFileInfo(selection().first()).suffix().toLower())) { QMessageBox::information(this, "Text editor", "Select a text resource."); return; }
     exportTemporary(table ? Purpose::Table : Purpose::Builtin, selection());
 }
+bool MainWindow::savePreviewTable(const QString &value) {
+    if (busy_ || preview_->currentWidget() != tablePreview_ || !tableEdit_->isEnabled()
+        || displayedPreview_.truncated || selection() != QStringList{displayedResource_}) return false;
+    const QFileInfo archive(archive_);
+    const auto size = archive.size();
+    const auto modified = archive.lastModified();
+    if (previewWanted_ != mmqt::previewKey(executable_, archive_, displayedResource_)) {
+        QMessageBox::warning(this, tr("Archive changed"), tr("Refresh the preview before saving this cell."));
+        return false;
+    }
+    const auto encoding = encoding_->currentText();
+    const auto raw = displayedPreview_.bytes;
+    const bool bom = encoding == "UTF-8" && raw.startsWith("\xef\xbb\xbf");
+    const auto bytes = bom ? raw.mid(3) : raw;
+    const auto encode = textEncoder(encoding);
+    QByteArray original, encoded;
+    if (!encode(decodePreview(bytes, encoding), original) || original != bytes || !encode(value, encoded)) {
+        QMessageBox::warning(this, tr("Encoding mismatch"), tr("The original text and edited cell must both be representable in %1.").arg(encoding));
+        return false;
+    }
+    if (bom) encoded.prepend("\xef\xbb\xbf");
+    auto directory = std::make_unique<QTemporaryDir>();
+    if (!directory->isValid() || !mmqt::MMArchBackend::safeName(displayedResource_)) {
+        QMessageBox::warning(this, tr("Cannot save"), tr("Cannot stage this resource in a temporary directory."));
+        return false;
+    }
+    const auto path = directory->filePath(displayedResource_);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(encoded) != encoded.size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Cannot save"), file.errorString());
+        return false;
+    }
+    Request request{Operation::Add, archive_, {path}, {}, backup_->isChecked()};
+    request.replacementName = displayedResource_;
+    request.expectedSize = size;
+    request.expectedModified = modified;
+    directory->setAutoRemove(false);
+    pendingDir_ = std::move(directory);
+    start(request, Purpose::BuiltinSave);
+    return true;
+}
 void MainWindow::editTextFile(const QString &path, const QByteArray &raw, bool tableMode) {
     const auto encoding = encoding_->currentText();
     const bool bom = encoding == "UTF-8" && raw.startsWith("\xef\xbb\xbf");
     const auto bytes = bom ? raw.mid(3) : raw;
-    // Build the inverse of the existing single-byte decode tables; undefined bytes are rejected.
-    QHash<QChar, char> inverse;
-    if (encoding != "UTF-8") {
-        for (int i = 0; i < 256; ++i) {
-            const auto decoded = decodePreview(QByteArray(1, char(i)), encoding);
-            if (decoded.size() == 1 && decoded[0] != QChar(0xfffd)) inverse.insert(decoded[0], char(i));
-        }
-    }
-    auto encode = [&](const QString &text, QByteArray &out) {
-        out.clear();
-        if (encoding == "UTF-8") { out = text.toUtf8(); return QString::fromUtf8(out) == text; }
-        for (QChar c : text) { if (!inverse.contains(c)) return false; out.append(inverse.value(c)); }
-        return true;
-    };
+    const auto encode = textEncoder(encoding);
     const auto originalText = decodePreview(bytes, encoding);
     QByteArray roundtrip;
     if (originalText.contains(QChar(0)) || !encode(originalText, roundtrip) || roundtrip != bytes) {

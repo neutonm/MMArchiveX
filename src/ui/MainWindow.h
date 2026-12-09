@@ -187,6 +187,9 @@ private:
     QSlider *audioSeek_ = nullptr;
     WaveformWidget *waveform_ = nullptr;
     std::unique_ptr<QTemporaryDir> audioDir_;
+    QAction *tablePreviewAction_ = nullptr;
+    QWidget *tablePreview_ = nullptr;
+    bool savePreviewTable(const QString &value);
     QPlainTextEdit *previewText_ = nullptr;
     QComboBox *encoding_ = nullptr;
     QTimer *previewTimer_ = nullptr;

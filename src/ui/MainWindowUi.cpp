@@ -498,6 +498,10 @@ void MainWindow::buildUi() {
     auto *inheritType=settingToggle("Preselect active archive type when creating archives","archive/inheritType");
     auto *backupTransfer=settingToggle("Back up archives before resource transfers","archive/backupTransfer");
     auto *backupOptimize=settingToggle("Back up archives before optimization","archive/backupOptimize");
+    tablePreviewAction_=settingToggle("Detect tab-delimited data tables in previews","preview/dataTables");
+    connect(tablePreviewAction_, &QAction::toggled, this, [this] {
+        if (!busy_ && displayedPreview_.text) renderPreview(displayedPreview_);
+    });
     auto *fontPreview=settingToggle("Preview Might and Magic FNT bitmap fonts","preview/fonts");
     connect(fontPreview,&QAction::toggled,this,[this]{if(thumbCancel_)thumbCancel_->store(true);model_->clearThumbnails();invalidatePreviews();if(!busy_)previewTimer_->start();});
     auto *binkBuffered=settingToggle("Buffered Bink playback (smooth seeking, short videos)","preview/binkBuffered");
@@ -521,7 +525,7 @@ void MainWindow::buildUi() {
         dialog.addPage("Browser", "Resource list and thumbnail display", {sizeColumns,compact,thumbnailDisk,prefetch});
         dialog.addChoice("Stored / expanded sizes",unitActions);
         dialog.addCombo("Thumbnail size",thumbSize);
-        dialog.addPage("Preview", "Image, font and text display", {previewAction_,fontPreview});
+        dialog.addPage("Preview", "Image, font and text display", {previewAction_,fontPreview,tablePreviewAction_});
         dialog.addCheck("Fit images to preview panel",stretch_);
         dialog.addCombo("Image zoom",zoom_);
         dialog.addCombo("Text encoding",encoding_);

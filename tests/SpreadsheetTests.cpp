@@ -11,6 +11,31 @@
 class SpreadsheetTests : public QObject {
     Q_OBJECT
 private slots:
+    void previewDetection() {
+        QWidget parent;
+        QVERIFY(!createSpreadsheetPreview(&parent, "notes.txt", "one\tline\nplain text", {}));
+        QVERIFY(!createSpreadsheetPreview(&parent, "script.lua", "\tfirst()\n\tsecond()", {}));
+        QVERIFY(!createSpreadsheetPreview(&parent, "bad.tsv", QString(QChar(0)), {}));
+        auto *page = createSpreadsheetPreview(&parent, "one.TSV", "single", {});
+        QVERIFY(page);
+        QVERIFY(page->findChild<QPlainTextEdit*>()->isReadOnly());
+    }
+    void editPreviewCell() {
+        QWidget parent;
+        QString saved;
+        auto *page = createSpreadsheetPreview(&parent, "dialogue.txt",
+            "id\ttext\r\n1\tFirst\nsecond\r\nshort\r\n",
+            [&](const QString &text) { saved = text; return true; });
+        QVERIFY(page);
+        auto *table = page->findChild<QTableView*>();
+        QCOMPARE(table->model()->rowCount(), 3);
+        table->setCurrentIndex(table->model()->index(1, 1));
+        auto *cell = page->findChild<QPlainTextEdit*>();
+        QCOMPARE(cell->toPlainText(), QString("First\nsecond"));
+        cell->setPlainText("New\nvalue");
+        page->findChild<QPushButton*>()->click();
+        QCOMPARE(saved, QString("id\ttext\r\n1\tNew\nvalue\r\nshort\r\n"));
+    }
     void unchangedRagged() {
         QString text="a\tb\t\nshort\n\nend\t\n";const auto original=text;
         QTimer::singleShot(0,[] {auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d){QFAIL("Spreadsheet dialog not active");return;}d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();});

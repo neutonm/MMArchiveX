@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHeaderView>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -80,6 +81,64 @@ Range range(QTableView *table){
     int r=selection.first().top(),c=selection.first().left(),b=selection.first().bottom(),d=selection.first().right();
     for(const auto &s:selection){r=qMin(r,s.top());c=qMin(c,s.left());b=qMax(b,s.bottom());d=qMax(d,s.right());}return {r,c,b-r+1,d-c+1};
 }
+}
+QWidget *createSpreadsheetPreview(QWidget *parent, const QString &name, const QString &text,
+                                  const std::function<bool(const QString &)> &save) {
+    const auto suffix = QFileInfo(name).suffix().toLower();
+    const bool explicitTable = suffix == "tsv" || suffix == "tab";
+    if (!explicitTable && !text.contains('\t')) return nullptr;
+    const auto sep = recordSeparator(text);
+    const bool terminated = text.endsWith(sep);
+    auto rows = parse(terminated ? text.chopped(sep.size()) : text, sep);
+    if (!validSize(rows.size(), width(rows))) return nullptr;
+    int tabularRows = 0;
+    for (const auto &row : rows) {
+        if (row.size() > 1 && !row.first().trimmed().isEmpty()) ++tabularRows;
+        for (const auto &cell : row) if (!validCell(cell)) return nullptr;
+    }
+    if (!explicitTable && tabularRows < 2) return nullptr;
+
+    auto *page = new QWidget(parent);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *table = new QTableView(page);
+    auto *model = new Sheet(std::move(rows), table);
+    table->setModel(model);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setWordWrap(false);
+    layout->addWidget(table, 1);
+    auto *cell = new LongCell(page);
+    cell->setTabChangesFocus(true);
+    cell->setReadOnly(!save);
+    cell->setMaximumHeight(cell->fontMetrics().lineSpacing() * 5);
+    layout->addWidget(cell);
+    auto *button = new QPushButton(QObject::tr("Save cell to archive"), page);
+    button->setVisible(bool(save));
+    layout->addWidget(button);
+    QObject::connect(table->selectionModel(), &QItemSelectionModel::currentChanged, page,
+                     [cell, button](const QModelIndex &index) {
+        cell->setPlainText(index.data().toString());
+        button->setEnabled(false);
+    });
+    QObject::connect(cell, &QPlainTextEdit::textChanged, page, [=] {
+        const auto value = cell->toPlainText();
+        button->setEnabled(value != table->currentIndex().data().toString() && validCell(value)
+                           && (sep != "\n" || !value.contains('\n')));
+    });
+    QObject::connect(table, &QTableView::doubleClicked, cell, [cell] { cell->setFocus(); });
+    QObject::connect(button, &QPushButton::clicked, page, [=] {
+        const auto index = table->currentIndex();
+        auto next = model->rows;
+        auto &row = next[index.row()];
+        while (row.size() <= index.column()) row.append(QString());
+        row[index.column()] = cell->toPlainText();
+        auto output = serialize(next, sep);
+        if (terminated || (next.size() == 1 && sep != "\n" && output.contains('\n'))) output += sep;
+        if (save(output)) button->setEnabled(false);
+    });
+    table->setCurrentIndex(model->index(0, 0));
+    return page;
 }
 bool editSpreadsheet(QWidget *parent,const QString &name,QString &text,const std::function<bool(const QString&)> &validate){
     // A final record terminator is distinct from a blank record. Keep it exact.
