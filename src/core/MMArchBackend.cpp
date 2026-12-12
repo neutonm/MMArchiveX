@@ -1,6 +1,7 @@
 #include "MMArchBackend.h"
 #include "LodReader.h"
 #include "SndReader.h"
+#include "TextureTransfer.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -118,7 +119,7 @@ Result MMArchBackend::list(const QString &archive) const {
         const auto index=readLodIndex(archive);
         if (!index.error.isEmpty()) return failure(index.error);
         QStringList names; for (const auto &entry : index.entries) names << entry.name;
-        return success("Opened in read-only mode.",names);
+        return success({},names);
     }
     const auto r = run({"list", archive});
     if (!r.ok) return failure(r.error);
@@ -167,7 +168,7 @@ Result MMArchBackend::execute(const Request &r) const {
         auto result=modify(r);if(!result.ok||!r.cut)return result;
         Request deletion{Operation::Remove,r.sourceArchive,r.files,{},r.backup};
         deletion.expectedSize=r.sourceSize;deletion.expectedModified=r.sourceModified;deletion.backupDirectory=r.backupDirectory;deletion.backupLimit=r.backupLimit;deletion.preserveStored=true;
-        const auto removed=modify(deletion);
+        const auto removed=modify(deletion, isSpecialArchive(r.archive) || isSpecialArchive(r.sourceArchive));
         result.sourceRemoved=removed.ok;
         if(!removed.ok)result.message+="\nCopied successfully, but source was not deleted: "+removed.error;
         else {result.sourceEntries=removed.entries;result.sourceExtensions=resourceExtensions(r.sourceArchive);result.sourceStats=resourceStats(r.sourceArchive);result.message+="\nSource resources removed after successful copy. "+removed.message;}
@@ -277,8 +278,11 @@ Result MMArchBackend::repairDirectoryOrder(const Request &r) const {
     return result;
 }
 
-Result MMArchBackend::modify(const Request &r) const {
-    if (isSpecialArchive(r.archive)) return failure("LWD/HWL archives are read-only in this version.");
+Result MMArchBackend::modify(const Request &r, bool textureCut) const {
+    const bool textureTransfer = r.operation == Operation::Transfer && (isSpecialArchive(r.archive) || isSpecialArchive(r.sourceArchive));
+    const bool textureRemove = r.operation == Operation::Remove && (isSpecialArchive(r.archive) || textureCut);
+    if (isSpecialArchive(r.archive) && !textureTransfer && !textureRemove)
+        return failure("This archive supports resource transfers and deletion.");
     const QFileInfo original(r.archive);
     if (original.isSymLink() || !original.isWritable()) return failure("Archive is read-only or a symbolic link.");
     const auto originalSize = original.size();
@@ -300,6 +304,40 @@ Result MMArchBackend::modify(const Request &r) const {
     const QString work = stage.filePath(original.fileName());
     if (!QFile::copy(r.archive, work)) return failure("Cannot copy archive to staging directory (check free disk space).");
     if (r.files.isEmpty()&&r.operation!=Operation::Optimize) return failure("No resources selected.");
+    if (textureTransfer || textureRemove) {
+        const QString source = textureTransfer ? r.sourceArchive : QString();
+        QFileInfo input(source);
+        if (textureTransfer && (!input.isFile() || !input.isReadable() || input.isSymLink() ||
+            input.canonicalFilePath() == original.canonicalFilePath() || input.size() != r.sourceSize ||
+            input.lastModified() != r.sourceModified)) return failure("Source changed or is the same archive. Copy again.");
+        StoredMap expected, available;
+        QString error;
+        if (!signatures(r.archive, expected, cancel_, error) ||
+            (textureTransfer && !signatures(source, available, cancel_, error))) return failure(error);
+        for (const auto &name : r.files) {
+            if (!safeName(name)) return failure("Unsafe resource name: " + name);
+            const auto key = name.toCaseFolded();
+            if (textureRemove) expected.remove(key);
+            else if (available.contains(key)) expected.insert(key, available.value(key));
+            else return failure("Resource missing from source: " + name);
+        }
+        QList<ConvertedTexture> converted;
+        error = writeTextureTransfer(work, r.archive, source, r.files, converted, cancel_);
+        if (!error.isEmpty()) return failure(error);
+        for (const auto &texture : converted) {
+            const auto &e = texture.entry;
+            expected.insert(e.name.toCaseFolded(), {e.name, e.size, e.unpackedSize, texture.hash, e.directoryFields});
+        }
+        if (!sameStored(expected, work, cancel_, error)) return failure(error);
+        const auto after = list(work);
+        if (!after.ok) return after;
+        if (textureTransfer) {
+            input.refresh();
+            if (input.size() != r.sourceSize || input.lastModified() != r.sourceModified)
+                return failure("Source archive changed during transfer.");
+        }
+        return commitStaged(r, work, originalSize, originalModified, success("Archive updated.", after.entries));
+    }
     QStringList args;
     QSet<QString> batchExpected;
     QStringList mergeEntries;
@@ -489,7 +527,7 @@ Result MMArchBackend::commitStaged(const Request &r, const QString &work, qint64
     return result;
 }
 Result MMArchBackend::restore(const Request &r) const {
-    const QFileInfo original(r.archive);if(isSpecialArchive(r.archive)||original.isSymLink()||!original.isWritable())return failure("Archive is not writable.");
+    const QFileInfo original(r.archive);if(original.isSymLink()||!original.isWritable())return failure("Archive is not writable.");
     if(r.files.size()!=1||!backupFiles(r.archive,r.backupDirectory).contains(r.files.first()))return failure("Choose a valid backup of this archive.");
     QLockFile lock(r.archive+".mmarchiveqt.lock");if(!lock.tryLock(0))return failure("Cannot lock archive.");
     const auto size=original.size();const auto modified=original.lastModified();if(r.expectedSize>=0&&(size!=r.expectedSize||modified!=r.expectedModified))return failure("Archive changed before restore.");
@@ -508,9 +546,10 @@ Result MMArchBackend::extract(const Request &r) const {
     QTemporaryDir stage;
     if (!stage.isValid()) return failure("Cannot create extraction staging directory.");
     QStringList args{"extract", r.archive, stage.path()};
-    args << r.files;
-    if (isSpecialArchive(r.archive)) {
-        const auto index=readLodIndex(r.archive);
+    const bool special = isSpecialArchive(r.archive);
+    const auto index = special || r.archive.endsWith(".lod", Qt::CaseInsensitive) ? readLodIndex(r.archive) : LodIndex{};
+    if (special || (index.error.isEmpty() && index.kind == "bitmaps")) {
+        QStringList remaining;
         if (!index.error.isEmpty()) return failure(index.error);
         QHash<QString, int> rows;
         for (int i = 0; i < index.entries.size(); ++i) rows.insert(index.entries[i].name.toCaseFolded(), i);
@@ -529,11 +568,20 @@ Result MMArchBackend::extract(const Request &r) const {
                 const auto output = stage.filePath(entry.name + (hwl ? ".png" : ".bmp"));
                 if (QFileInfo::exists(output) || !image.save(output)) return failure("Cannot write image: " + name);
             } else {
-                const auto result = run({"extract", r.archive, stage.path(), entry.name});
+                remaining << entry.name;
+            }
+        }
+        if (!remaining.isEmpty() && r.files.isEmpty() && remaining.size() == selected.size()) {
+            const auto result = run(args);
+            if (!result.ok) return failure(result.error);
+        } else {
+            for (qsizetype i = 0; i < remaining.size(); i += 100) {
+                const auto result = run(args + remaining.mid(i, 100));
                 if (!result.ok) return failure(result.error);
             }
         }
     } else {
+        args << r.files;
         const auto extracted = run(args);
         if (!extracted.ok) return failure(extracted.error);
     }

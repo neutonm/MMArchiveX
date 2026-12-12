@@ -324,7 +324,7 @@ void MainWindow::chooseFiles() {
 void MainWindow::addFiles(const QStringList &files) {
     previewTimer_->stop();
     if (busy_ || archive_.isEmpty() || files.isEmpty()) return;
-    if (mmqt::isSpecialArchive(archive_)) { QMessageBox::information(this,"Read-only archive","LWD/HWL modification is not supported yet."); return; }
+    if (mmqt::isSpecialArchive(archive_)) { QMessageBox::information(this,"Import resources","To add resources to this archive, copy them from a compatible archive tab and paste here."); return; }
     if (QSettings().value("archive/confirmImport",true).toBool() && QMessageBox::question(this, "Add resources", QString("Import %1 file(s)? Existing resources with matching archive names will be replaced.\n\n%2").arg(files.size()).arg(backup_->isChecked() ? "A backup will be created." : "Backups are disabled."), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
     start({Operation::Add, archive_, files, {}, backup_->isChecked()});
 }
@@ -466,18 +466,19 @@ void MainWindow::finished() {
 void MainWindow::refreshActions() {
     if(operationTimer_){if(busy_&&!operationTimer_->isActive())operationTimer_->start();else if(!busy_)operationTimer_->stop();}
     const bool ready = !busy_ && !archive_.isEmpty() && (!executable_.isEmpty() || mmqt::isSpecialArchive(archive_));
-    const bool writable = ready && !mmqt::isSpecialArchive(archive_) && QFileInfo(archive_).isWritable() && !QFileInfo(archive_).isSymLink();
+    const bool canTransfer = ready && QFileInfo(archive_).isWritable() && !QFileInfo(archive_).isSymLink();
+    const bool writable = canTransfer && !mmqt::isSpecialArchive(archive_);
     const auto selected = selection();
     const auto count = selected.size();
-    if(restoreBackups_)restoreBackups_->setEnabled(writable);
+    if(restoreBackups_)restoreBackups_->setEnabled(canTransfer);
     if(preferences_)preferences_->setEnabled(!busy_);
     animation_->setEnabled(ready && count>0 && std::all_of(selected.cbegin(), selected.cend(), [this](const QString &name){return animationImage(name);}));
     if (compatVideo_) compatVideo_->setEnabled(ready && count==1 && directPlayback_ && displayedResource_==selected.value(0)); dependencies_->setEnabled(ready);
     paletteManager_->setEnabled(ready); statistics_->setEnabled(ready); batchRename_->setEnabled(writable && count>1);
     repairOrder_->setEnabled(writable && archive_.endsWith(".lod", Qt::CaseInsensitive));
     optimize_->setEnabled(writable);duplicate_->setEnabled(ready);
-    copyResources_->setEnabled(ready&&count>0&&!mmqt::isSpecialArchive(archive_));cutResources_->setEnabled(writable&&count>0);
-    pasteResources_->setEnabled(writable&&!clipboardNames_.isEmpty()&&clipboardArchive_!=archive_);
+    copyResources_->setEnabled(ready&&count>0);cutResources_->setEnabled(canTransfer&&count>0);
+    pasteResources_->setEnabled(canTransfer&&!clipboardNames_.isEmpty()&&clipboardArchive_!=archive_);
     merge_->setEnabled(writable); paletteImport_->setEnabled(writable && QFileInfo(archive_).suffix().compare("lod",Qt::CaseInsensitive)==0);
     recentMenu_->setEnabled(!busy_); const bool textSelected=count==1 && QSet<QString>{"txt","ini","lua","csv","tsv","json","xml","cfg","log","md","str","tab"}.contains(QFileInfo(selected.value(0)).suffix().toLower()); builtin_->setEnabled(ready && textSelected && writable); tableEdit_->setEnabled(ready && textSelected && writable); replace_->setEnabled(writable && count==1); properties_->setEnabled(ready && count==1); copyImage_->setEnabled(ready && count==1 && !displayedPreview_.image.isNull() && displayedResource_==selected.value(0)); compare_->setEnabled(ready); hex_->setEnabled(ready && count==1); rawHex_->setEnabled(ready && count==1);
     editor_->setEnabled(!busy_); new_->setEnabled(!busy_ && !executable_.isEmpty()); closeTab_->setEnabled(!busy_ && tabs_->count() > 0); tabs_->setEnabled(!busy_);
@@ -485,7 +486,7 @@ void MainWindow::refreshActions() {
     reimport_->setEnabled(writable && !editFile_.isEmpty()); encoding_->setEnabled(!busy_); previewAction_->setEnabled(!busy_);
     open_->setEnabled(!busy_); configure_->setEnabled(!busy_); backup_->setEnabled(!busy_);
     refresh_->setEnabled(ready); add_->setEnabled(writable); extract_->setEnabled(ready && count > 0);
-    extractAll_->setEnabled(ready && model_->rowCount() > 0); remove_->setEnabled(writable && count > 0); rename_->setEnabled(writable && count == 1);
+    extractAll_->setEnabled(ready && model_->rowCount() > 0); remove_->setEnabled(canTransfer && count > 0); rename_->setEnabled(writable && count == 1);
     view_->setEnabled(!busy_); grid_->setEnabled(!busy_); search_->setEnabled(!busy_); filterMode_->setEnabled(!busy_);
     backendStatus_->setText(executable_.isEmpty() ? "mmarch not found" : (version_.isEmpty() ? "mmarch configured" : "mmarch " + version_)); backendStatus_->setToolTip(executable_);
     if (!busy_) status_->setText(archive_.isEmpty() ? "Open a game archive to begin." : QString("%1 | %2 resources | %3 visible | %4 selected").arg(archiveTypes_.value(archive_)).arg(model_->rowCount()).arg(proxy_->rowCount()).arg(count));
@@ -1227,10 +1228,15 @@ void MainWindow::pasteResources(){
     QStringList collisions;for(const auto &n:clipboardNames_)if(listings_.value(archive_).contains(n,Qt::CaseInsensitive))collisions<<n;
     const bool backup=QSettings().value("archive/backupTransfer",true).toBool();
     const auto sourceType=mmqt::archiveTypeName(clipboardArchive_),targetType=mmqt::archiveTypeName(archive_);const bool different=sourceType!=targetType;
-    QString message=QString("%1 %2 resource(s) from %3 into %4?\nStored resource bytes are preserved; archives must use compatible layouts.").arg(clipboardCut_?"Move":"Copy").arg(clipboardNames_.size()).arg(source.fileName(),QFileInfo(archive_).fileName());
+    const bool toHwl = targetType == "HWL hardware textures (D3DT)" && clipboardArchive_.endsWith(".lwd", Qt::CaseInsensitive);
+    const bool fromHwl = sourceType == "HWL hardware textures (D3DT)" && archive_.endsWith(".lwd", Qt::CaseInsensitive);
+    QString message=QString("%1 %2 resource(s) from %3 into %4?").arg(clipboardCut_?"Move":"Copy").arg(clipboardNames_.size()).arg(source.fileName(),QFileInfo(archive_).fileName());
+    if (toHwl) message += "\nConvert to HWL with 5 bits per color channel and 1-bit transparency. Frames use zero placement offsets unless replacing a frame with the same base dimensions.";
+    else if (fromHwl) message += "\nConvert to 24-bit LWD with color-key transparency. Sprite placement offsets cannot be stored in LWD.";
+    else message += "\nStored resource bytes are preserved.";
     if(!collisions.isEmpty())message+=QString("\n%1 existing resource(s) will be replaced:\n%2").arg(collisions.size()).arg(collisions.mid(0,12).join("\n"));
     message+=backup?"\nBackups will be created.":"\nBackups are disabled for transfers.";
-    if(different)message+="\nDifferent archive types:\nSource: "+sourceType+"\nDestination: "+targetType+"\nIncompatible raw layouts will still be rejected.";
+    if(different && !toHwl && !fromHwl)message+="\nDifferent archive types:\nSource: "+sourceType+"\nDestination: "+targetType+"\nIncompatible raw layouts will still be rejected.";
     if((backup||different)&&QMessageBox::question(this,"Paste resources",message,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
     Request r{Operation::Transfer,archive_,clipboardNames_,{},backup};r.sourceArchive=clipboardArchive_;r.sourceSize=clipboardSize_;r.sourceModified=clipboardModified_;r.cut=clipboardCut_;start(r);
 }

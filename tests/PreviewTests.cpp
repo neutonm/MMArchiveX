@@ -258,6 +258,60 @@ private slots:
         const auto spritePath=dir.filePath("sprites.lod"); QVERIFY(writeFile(spritePath,fixtureLod("sprites","sprite",sprite))); index=readLodIndex(spritePath); QVERIFY(index.error.isEmpty()); info=readPictureInfo(index,sprite,sprite.size()); QCOMPARE(info.palette,120); QCOMPARE(info.dimensions,QSize(2,2));
         const auto hwl=dir.filePath("d3dbitmap.hwl"); QVERIFY(writeFile(hwl,"not LOD")); QVERIFY(!readLodIndex(hwl).error.isEmpty());
     }
+    void textureClipboardRoundTrip() {
+        QTemporaryDir dir;
+        const auto lwd = dir.filePath("water.bitmaps.lwd"), hwl = dir.filePath("textures.hwl");
+        QByteArray data(48+6+4, '\0');
+        data.replace(0, 5, "water");
+        put32(data, 16, 2); put32(data, 20, 6);
+        put16(data, 24, 64); put16(data, 26, 32); // Logical and stored dimensions can differ.
+        put16(data, 28, 1);
+        data.replace(48, 6, QByteArray::fromHex("fc00fc2680d2"));
+        put32(data, 54, 0xfc00fc);
+        auto original = fixtureLod("bitmaps", "water", data);
+        put32(original, 276, original.size()-288);
+        QVERIFY(writeFile(lwd, original));
+        QByteArray cache(12, '\0'); cache.replace(0, 4, "D3DT"); put32(cache, 4, 8);
+        QVERIFY(writeFile(hwl, cache));
+        const MMArchBackend backend(QString{});
+        auto transfer = [&](const QString &from, const QString &to, bool cut) {
+            QFileInfo source(from);
+            Request request{Operation::Transfer, to, {"water"}, {}, true};
+            request.sourceArchive = from; request.sourceSize = source.size();
+            request.sourceModified = source.lastModified(); request.cut = cut;
+            return backend.execute(request);
+        };
+        auto copied = transfer(lwd, hwl, false);
+        QVERIFY2(copied.ok, qPrintable(copied.error));
+        QCOMPARE(readFile(lwd), original);
+        const auto preview = loadPreview({}, hwl, "water");
+        QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+        QCOMPARE(preview.image.size(), QSize(2, 1));
+        QCOMPARE(preview.image.pixelColor(0, 0).alpha(), 0);
+        QCOMPARE(preview.image.pixelColor(1, 0), QColor(214, 132, 33));
+        const auto moved = transfer(hwl, lwd, true);
+        QVERIFY2(moved.ok && moved.sourceRemoved, qPrintable(moved.error+moved.message));
+        QCOMPARE(readFile(hwl), cache);
+        const auto decoded = loadPreview({}, lwd, "water");
+        QVERIFY2(decoded.error.isEmpty(), qPrintable(decoded.error));
+        QCOMPARE(decoded.image.pixelColor(0, 0).alpha(), 0);
+        QCOMPARE(decoded.image.pixelColor(1, 0), preview.image.pixelColor(1, 0));
+        const auto header = readLodBytes(lwd, readLodIndex(lwd).entries.first(), 0, 48);
+        QCOMPARE(qFromLittleEndian<quint16>(header.constData()+24), 64);
+        QCOMPARE(qFromLittleEndian<quint16>(header.constData()+26), 32);
+        const auto backups = MMArchBackend::backupFiles(lwd, {});
+        QCOMPARE(backups.size(), 1);
+        QCOMPARE(readFile(backups.first()), original);
+
+        // A failed conversion must leave both archives intact, including on Cut.
+        auto invalid = original;
+        put32(invalid, 320+16, 0);
+        QVERIFY(writeFile(lwd, invalid));
+        const auto failed = transfer(lwd, hwl, true);
+        QVERIFY(!failed.ok);
+        QCOMPARE(readFile(lwd), invalid);
+        QCOMPARE(readFile(hwl), cache);
+    }
     void nativeHwl() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

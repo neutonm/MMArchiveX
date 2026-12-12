@@ -464,6 +464,7 @@ void MainWindow::buildUi() {
     connect(cutResources_,&QAction::triggered,this,[this]{copyResources(true);});
     connect(pasteResources_,&QAction::triggered,this,&MainWindow::pasteResources);
     for(auto *a:{copyResources_,cutResources_,pasteResources_}){view_->addAction(a);grid_->addAction(a);}
+    tabs_->addAction(pasteResources_);
     connect(paletteImport_, &QAction::triggered, this, &MainWindow::importWithPalette);
     connect(paletteManager_, &QAction::triggered, this, &MainWindow::managePalettes);
     connect(statistics_, &QAction::triggered, this, &MainWindow::archiveStatistics);

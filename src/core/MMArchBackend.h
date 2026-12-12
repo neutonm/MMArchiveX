@@ -20,7 +20,7 @@ private:
     Result repairDirectoryOrder(const Request &request) const;
     Result commitStaged(const Request &request, const QString &work, qint64 originalSize,
                         const QDateTime &originalModified, Result result) const;
-    Result modify(const Request &request) const;
+    Result modify(const Request &request, bool textureCut = false) const;
     Result extract(const Request &request) const;
     Result restore(const Request &request) const;
     bool cancelled() const {return cancel_ && cancel_->load();}

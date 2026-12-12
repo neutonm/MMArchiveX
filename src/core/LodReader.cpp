@@ -51,7 +51,7 @@ LodIndex readHwlDirectory(QFile &file, qint64 table) {
         const qint64 packed = u32(header, 0);
         const auto size = hwlHeaderSize + (packed ? packed : expanded);
         if (size > table-offset) return invalid("Incomplete HWL texture: " + name);
-        index.entries.append({name, offset, size, hwlHeaderSize+expanded, {}});
+        index.entries.append({name, offset, size, hwlHeaderSize+expanded, {}, directory.mid(i*20, 20)});
     }
     return index;
 }
@@ -91,6 +91,7 @@ LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
     for(qint64 i=0;i<count;++i) {
         const auto row=directory.mid(i*stride,stride); LodEntry e;
         e.name=fixed(row,0,out.nameSize); e.offset=base+u32(row,out.nameSize); e.size=u32(row,out.nameSize+4);
+        e.nameField=row.left(out.nameSize);
         e.directoryFields=row.mid(out.nameSize+8);
         if(out.kind=="heroes") { e.unpackedSize=e.size; if(u32(row,28)) e.size=u32(row,28); }
         if (e.name.isEmpty() || e.offset < table + count*stride || e.offset > chapterEnd || e.size > chapterEnd - e.offset)
@@ -241,7 +242,7 @@ QImage decodeHwl(const QString &path, const LodEntry &entry, QString &error) {
     }
     return image;
 }
-QImage decodeLwd(const QString &path,const LodIndex &index,const LodEntry &entry,QString &error) {
+QImage decodeLwd(const QString &path,const LodIndex &index,const LodEntry &entry,QString &error,bool applyColorKey) {
     const auto h=readLodBytes(path,entry,0,96); const auto info=readPictureInfo(index,h,entry.size);
     if(!info.fullColor) { error="Not a recognized full-color LWD texture."; return {}; }
     const int n=index.nameSize; const qint64 packed=u32(h,n+4),unpacked=u32(h,n+24);
@@ -256,6 +257,19 @@ QImage decodeLwd(const QString &path,const LodIndex &index,const LodEntry &entry
     QImage img(info.dimensions,QImage::Format_BGR888); if(img.isNull()) { error="Cannot allocate texture."; return {}; }
     const auto row=info.dimensions.width()*3;
     for(int y=0;y<img.height();++y) memcpy(img.scanLine(y),data.constData()+qint64(y)*row,row);
+    if (applyColorKey) {
+        const auto key = readLodBytes(path, entry, n+32+packed, 4);
+        if (key.size() == 4 && u32(key, 0) <= 0xffffff) {
+            const QRgb opaqueKey = 0xff000000 | u32(key, 0);
+            img = img.convertToFormat(QImage::Format_ARGB32);
+            if (img.isNull()) { error = "Cannot allocate color-key texture."; return {}; }
+            for (int y = 0; y < img.height(); ++y) {
+                auto *pixels = reinterpret_cast<QRgb *>(img.scanLine(y));
+                for (int x = 0; x < img.width(); ++x)
+                    if (pixels[x] == opaqueKey) pixels[x] &= 0xffffff;
+            }
+        }
+    }
     return img;
 }
 }

@@ -496,9 +496,9 @@ PreviewData loadPreview(const QString &backend, const QString &archive, const QS
             missingReference=sources.isEmpty();
             result.paletteStatus=missingReference ? "Referenced ID not found" : "Header ID found in "+sources.join(", ");
         }
-        if (isSpecialArchive(archive) && info.fullColor) {
+        if (info.fullColor && (isSpecialArchive(archive) || index.kind == "bitmaps")) {
             const bool hwl = index.kind == "hwl";
-            result.image = hwl ? decodeHwl(archive,entry,result.error) : decodeLwd(archive,index,entry,result.error);
+            result.image = hwl ? decodeHwl(archive,entry,result.error) : decodeLwd(archive,index,entry,result.error,true);
             result.size=entry.size; result.name=entry.name+(hwl ? ".png" : ".bmp");
             if (!result.image.isNull() && (result.image.width()>1600 || result.image.height()>1600)) result.image=result.image.scaled(1600,1600,Qt::KeepAspectRatio,Qt::FastTransformation);
             if (stopped()) { result={}; result.cancelled=true; }
