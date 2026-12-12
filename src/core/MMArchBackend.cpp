@@ -87,6 +87,7 @@ QStringList MMArchBackend::backupFiles(const QString &archive,const QString &dir
 
 MMArchBackend::CommandResult MMArchBackend::run(const QStringList &args) const {
     if(cancelled())return {false,{},"Operation cancelled."};
+    if (executable_.isEmpty()) return {false, {}, "Choose the mmarch executable in Preferences to use this operation."};
     QProcess process;
     process.setProgram(executable_);
     process.setArguments(args);
@@ -115,7 +116,7 @@ bool MMArchBackend::safeName(const QString &name) {
 Result MMArchBackend::list(const QString &archive) const {
     if (isSpecialArchive(archive)) {
         const auto index=readLodIndex(archive);
-        if (!index.error.isEmpty()) return failure("Unsupported or invalid special archive: " + index.error + "\nTrue HWL hardware caches require a separate format reader.");
+        if (!index.error.isEmpty()) return failure(index.error);
         QStringList names; for (const auto &entry : index.entries) names << entry.name;
         return success("Opened in read-only mode.",names);
     }
@@ -125,7 +126,6 @@ Result MMArchBackend::list(const QString &archive) const {
 }
 Result MMArchBackend::execute(const Request &r) const {
     if(cancelled())return failure("Operation cancelled.");
-    if (executable_.isEmpty()) return failure("mmarch executable was not found.");
     if (r.operation == Operation::Version) {
         const auto cmd = run({"--version"});
         return cmd.ok ? success(QString::fromUtf8(cmd.output).trimmed()) : failure(cmd.error);
@@ -139,7 +139,22 @@ Result MMArchBackend::execute(const Request &r) const {
     case Operation::Duplicate: return duplicate(r);
     case Operation::Compare: {
         if (r.files.size() != 1 || !QFileInfo(r.files.first()).isFile() || r.files.first().contains('*')) return failure("Select a readable second archive.");
-        if (isSpecialArchive(r.archive) || isSpecialArchive(r.files.first())) return failure("Compare is not supported for LWD/HWL yet.");
+        if (isSpecialArchive(r.archive) || isSpecialArchive(r.files.first())) {
+            StoredMap first, second;
+            QString error;
+            if (!signatures(r.archive, first, cancel_, error) || !signatures(r.files.first(), second, cancel_, error))
+                return failure(error);
+            QStringList differences;
+            for (auto it = first.cbegin(); it != first.cend(); ++it) {
+                const auto other = second.constFind(it.key());
+                if (other == second.cend()) differences << "Only in first: " + it->name;
+                else if (!(it.value() == other.value())) differences << "Changed: " + it->name;
+            }
+            for (auto it = second.cbegin(); it != second.cend(); ++it)
+                if (!first.contains(it.key())) differences << "Only in second: " + it->name;
+            differences.sort(Qt::CaseInsensitive);
+            return success(differences.isEmpty() ? QString("Stored resources are identical.") : differences.join('\n'));
+        }
         const auto cmd = run({"compare", r.archive, r.files.first()});
         return cmd.ok ? success(QString::fromUtf8(cmd.output)) : failure(cmd.error);
     }
@@ -497,19 +512,26 @@ Result MMArchBackend::extract(const Request &r) const {
     if (isSpecialArchive(r.archive)) {
         const auto index=readLodIndex(r.archive);
         if (!index.error.isEmpty()) return failure(index.error);
+        QHash<QString, int> rows;
+        for (int i = 0; i < index.entries.size(); ++i) rows.insert(index.entries[i].name.toCaseFolded(), i);
         for (const auto &name : selected) {
-            bool found=false;
-            for (const auto &entry : index.entries) if (entry.name.compare(name,Qt::CaseInsensitive)==0) {
-                if (!safeName(entry.name) || entry.name.contains('[') || entry.name.contains(']')) return failure("Unsafe resource name: " + entry.name);
-                found=true; const auto info=readPictureInfo(index,readLodBytes(r.archive,entry,0,96),entry.size);
-                if (info.fullColor) {
-                    QString error; const auto image=decodeLwd(r.archive,index,entry,error);
-                    const auto output=stage.filePath(entry.name+".bmp");
-                    if(image.isNull() || QFileInfo::exists(output) || !image.save(output,"BMP")) return failure("Cannot extract " + name + ": " + error);
-                } else { const auto result=run({"extract",r.archive,stage.path(),entry.name}); if(!result.ok) return failure(result.error); }
-                break;
+            if (cancelled()) return failure("Extraction cancelled.");
+            const int row = rows.value(name.toCaseFolded(), -1);
+            if (row < 0) return failure("Resource not found: " + name);
+            const auto &entry = index.entries[row];
+            if (!safeName(entry.name) || entry.name.contains('[') || entry.name.contains(']')) return failure("Unsafe resource name: " + entry.name);
+            const auto info = readPictureInfo(index, readLodBytes(r.archive, entry, 0, 96), entry.size);
+            const bool hwl = index.kind == "hwl";
+            if (hwl || info.fullColor) {
+                QString error;
+                const auto image = hwl ? decodeHwl(r.archive, entry, error) : decodeLwd(r.archive, index, entry, error);
+                if (image.isNull()) return failure("Cannot extract " + name + ": " + error);
+                const auto output = stage.filePath(entry.name + (hwl ? ".png" : ".bmp"));
+                if (QFileInfo::exists(output) || !image.save(output)) return failure("Cannot write image: " + name);
+            } else {
+                const auto result = run({"extract", r.archive, stage.path(), entry.name});
+                if (!result.ok) return failure(result.error);
             }
-            if(!found) return failure("Resource not found: " + name);
         }
     } else {
         const auto extracted = run(args);

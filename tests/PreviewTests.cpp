@@ -6,6 +6,7 @@
 #include "core/Preview.h"
 #include "core/Animation.h"
 #include "core/LodReader.h"
+#include "core/MMArchBackend.h"
 #include "core/SndReader.h"
 #include <QtEndian>
 #include <QColor>
@@ -245,9 +246,70 @@ private slots:
         QString error; auto image=decodeLwd(path,index,entry,error); QVERIFY2(!image.isNull(),qPrintable(error)); QCOMPARE(image.pixelColor(0,0),QColor(Qt::red)); QCOMPARE(image.pixelColor(1,0),QColor(Qt::green));
         const auto compressed=qCompress(data.mid(48)).mid(4); auto packed=data.left(48)+compressed; put32(packed,20,compressed.size()); put32(packed,40,12);
         QVERIFY(writeFile(path,fixtureLod("bitmaps","test",packed))); index=readLodIndex(path); QVERIFY(index.error.isEmpty()); image=decodeLwd(path,index,index.entries.first(),error); QVERIFY(!image.isNull()); QCOMPARE(image.pixelColor(0,0),QColor(Qt::red));
+        MMArchBackend native(QString{});
+        const auto duplicate = dir.filePath("copy.lwd");
+        QVERIFY(native.execute({Operation::Duplicate, path, {}, duplicate}).ok);
+        const auto comparison = native.execute({Operation::Compare, path, {duplicate}});
+        QVERIFY(comparison.ok);
+        QVERIFY(comparison.message.contains("identical"));
+        QVERIFY(native.execute({Operation::Extract, path, {"test"}, dir.path()}).ok);
+        QCOMPARE(QImage(dir.filePath("test.bmp")).pixelColor(0, 0), QColor(Qt::red));
         QByteArray sprite(50,'\0'); put32(sprite,12,2); put16(sprite,16,2); put16(sprite,18,2); put16(sprite,20,120);
         const auto spritePath=dir.filePath("sprites.lod"); QVERIFY(writeFile(spritePath,fixtureLod("sprites","sprite",sprite))); index=readLodIndex(spritePath); QVERIFY(index.error.isEmpty()); info=readPictureInfo(index,sprite,sprite.size()); QCOMPARE(info.palette,120); QCOMPARE(info.dimensions,QSize(2,2));
         const auto hwl=dir.filePath("d3dbitmap.hwl"); QVERIFY(writeFile(hwl,"not LOD")); QVERIFY(!readLodIndex(hwl).error.isEmpty());
+    }
+    void nativeHwl() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("textures.HWL");
+        QByteArray pixels(4, '\0');
+        put16(pixels, 0, 0xfc00); // opaque red
+        put16(pixels, 2, 0x001f); // transparent blue
+        QByteArray header(36, '\0');
+        put32(header, 20, 2);
+        put32(header, 24, 1);
+        QByteArray archive("D3DT0000", 8);
+        archive += header + pixels;
+        const int packedOffset = archive.size();
+        const auto packed = qCompress(pixels).mid(4);
+        put32(header, 0, packed.size());
+        archive += header + packed;
+        const int table = archive.size();
+        put32(archive, 4, table);
+        QByteArray directory(52, '\0');
+        put32(directory, 0, 2);
+        directory.replace(4, 6, "packed");
+        directory.replace(24, 3, "raw");
+        put32(directory, 44, packedOffset);
+        put32(directory, 48, 8);
+        archive += directory;
+        QVERIFY(writeFile(path, archive));
+        MMArchBackend backend(QString{});
+        auto result = backend.execute({Operation::List, path});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.entries, QStringList({"packed", "raw"}));
+        result = backend.execute({Operation::Extract, path, {}, dir.path()});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        for (const auto &name : {QString("packed"), QString("raw")}) {
+            auto preview = loadPreview({}, path, name);
+            QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+            QCOMPARE(preview.originalSize, QSize(2, 1));
+            QCOMPARE(preview.image.pixelColor(0, 0), QColor(Qt::red));
+            QCOMPARE(preview.image.pixelColor(1, 0), QColor(0, 0, 255, 0));
+            QImage exported(dir.filePath(name+".png"));
+            QCOMPARE(exported.pixelColor(0, 0), QColor(Qt::red));
+            QCOMPARE(exported.pixelColor(1, 0).alpha(), 0);
+        }
+        QVERIFY(!backend.execute({Operation::Extract, path, {}, dir.path()}).ok);
+        archive[packedOffset+36] = 0;
+        QVERIFY(writeFile(path, archive));
+        auto index = readLodIndex(path);
+        QString error;
+        QVERIFY(decodeHwl(path, index.entries.first(), error).isNull());
+        QVERIFY(!error.isEmpty());
+        put32(archive, table+48, table);
+        QVERIFY(writeFile(path, archive));
+        QVERIFY(!backend.execute({Operation::List, path}).ok);
     }
     void pcxRunsAcrossColorPlanes() {
 #ifdef Q_OS_WIN

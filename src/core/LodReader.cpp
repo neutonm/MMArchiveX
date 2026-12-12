@@ -15,6 +15,47 @@ namespace {
 quint32 u32(const QByteArray &b, int i) { return qFromLittleEndian<quint32>(b.constData()+i); }
 quint16 u16(const QByteArray &b, int i) { return qFromLittleEndian<quint16>(b.constData()+i); }
 QString fixed(const QByteArray &b, int start, int n) { auto s=b.mid(start,n); const auto end=s.indexOf('\0'); if(end>=0) s.truncate(end); return QString::fromLatin1(s); }
+constexpr int hwlHeaderSize = 36;
+
+QSize hwlDimensions(const QByteArray &header) {
+    if (header.size() < hwlHeaderSize) return {};
+    const auto width = u32(header, 20), height = u32(header, 24);
+    if (!width || !height || width > 8192 || height > 8192 || quint64(width)*height > 16*1024*1024) return {};
+    return QSize(width, height);
+}
+
+LodIndex readHwlDirectory(QFile &file, qint64 table) {
+    auto invalid = [](const QString &message) { LodIndex index; index.error = message; return index; };
+    if (table < 8 || table > file.size()-4 || !file.seek(table)) return invalid("Invalid HWL directory offset.");
+    const auto countBytes = file.read(4);
+    if (countBytes.size() != 4) return invalid("Incomplete HWL directory.");
+    const qint64 count = u32(countBytes, 0);
+    if (count > 200000 || count*24 > file.size()-table-4) return invalid("Invalid HWL directory length.");
+    // The directory stores all 20-byte names first, then all absolute offsets.
+    const auto directory = file.read(count*24);
+    if (directory.size() != count*24) return invalid("Incomplete HWL directory.");
+    LodIndex index;
+    index.kind = "hwl";
+    QSet<QString> names;
+    for (int i = 0; i < count; ++i) {
+        const auto name = fixed(directory, i*20, 20);
+        const auto key = name.toCaseFolded();
+        if (name.isEmpty() || names.contains(key)) return invalid("Invalid or repeated HWL name: " + name);
+        names.insert(key);
+        const qint64 offset = u32(directory, count*20 + i*4);
+        if (offset < 8 || offset > table-hwlHeaderSize || !file.seek(offset)) return invalid("Invalid HWL offset: " + name);
+        const auto header = file.read(hwlHeaderSize);
+        const auto dimensions = hwlDimensions(header);
+        if (!dimensions.isValid()) return invalid("Invalid HWL texture dimensions: " + name);
+        const qint64 expanded = qint64(dimensions.width())*dimensions.height()*2;
+        const qint64 packed = u32(header, 0);
+        const auto size = hwlHeaderSize + (packed ? packed : expanded);
+        if (size > table-offset) return invalid("Incomplete HWL texture: " + name);
+        index.entries.append({name, offset, size, hwlHeaderSize+expanded, {}});
+    }
+    return index;
+}
+
 }
 bool isSpecialArchive(const QString &path) { const auto ext=QFileInfo(path).suffix().toLower(); return ext=="lwd" || ext=="hwl"; }
 LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
@@ -22,6 +63,8 @@ LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
     auto fail=[&](const QString &e){ out.entries.clear(); out.error=e; return out; };
     if(!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
     const auto header=file.read(288);
+    if (!repair && header.startsWith("D3DT") && header.size() >= 8 && QFileInfo(path).suffix().compare("hwl", Qt::CaseInsensitive) == 0)
+        return readHwlDirectory(file, u32(header, 4));
     if(header.size()<92 || header.left(4)!=QByteArray("LOD\0",4)) return fail("Not a recognized LOD container.");
     qint64 base=0, table=0, count=0, stride=0;
     const auto version=fixed(header,4,80).toUpper();
@@ -123,6 +166,11 @@ QByteArray readLodBytes(const QString &path,const LodEntry &entry,qint64 start,q
 }
 PictureInfo readPictureInfo(const LodIndex &index,const QByteArray &h,qint64 storedSize) {
     PictureInfo info; const int n=index.nameSize;
+    if (index.kind == "hwl") {
+        info.dimensions = hwlDimensions(h);
+        info.fullColor = info.dimensions.isValid();
+        return info;
+    }
     if(index.kind.startsWith("sprites") && h.size()>=32) {
         const int w=u16(h,16),height=u16(h,18); const qint64 payload=u32(h,12);
         if(w>0 && height>0 && w<=8192 && height<=8192 && 32+qint64(height)*8+payload<=storedSize) { info.dimensions=QSize(w,height); info.palette=qint16(u16(h,20)); }
@@ -158,6 +206,40 @@ QImage decodeIndexed(const QString &path,const LodIndex &index,const LodEntry &e
     img.setColorTable(colors);
     for(int y=0;y<height;++y) memcpy(img.scanLine(y),data.constData()+qint64(y)*w,w);
     return img;
+}
+QImage decodeHwl(const QString &path, const LodEntry &entry, QString &error) {
+    const auto header = readLodBytes(path, entry, 0, hwlHeaderSize);
+    const auto size = hwlDimensions(header);
+    if (!size.isValid()) { error = "Invalid HWL dimensions."; return {}; }
+    const int bytes = size.width()*size.height()*2;
+    const auto packed = u32(header, 0);
+    const qint64 stored = packed ? packed : bytes;
+    if (stored != entry.size-hwlHeaderSize || stored > qint64(compressBound(bytes))) {
+        error = "Invalid HWL texture size."; return {};
+    }
+    auto pixels = readLodBytes(path, entry, hwlHeaderSize, stored);
+    if (pixels.size() != stored) { error = "Incomplete HWL texture."; return {}; }
+    if (packed) {
+        QByteArray decoded(bytes, Qt::Uninitialized);
+        uLongf length = bytes;
+        if (uncompress(reinterpret_cast<Bytef *>(decoded.data()), &length,
+                       reinterpret_cast<const Bytef *>(pixels.constData()), packed) != Z_OK || length != uLongf(bytes)) {
+            error = "Invalid compressed HWL texture."; return {};
+        }
+        pixels = std::move(decoded);
+    }
+    QImage image(size, QImage::Format_ARGB32);
+    if (image.isNull()) { error = "Cannot allocate HWL texture."; return {}; }
+    const auto expand = [](int value) { return (value << 3) | (value >> 2); };
+    for (int y = 0; y < size.height(); ++y) {
+        auto *row = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < size.width(); ++x) {
+            const auto pixel = u16(pixels, 2*(y*size.width()+x));
+            row[x] = qRgba(expand((pixel >> 10) & 31), expand((pixel >> 5) & 31),
+                           expand(pixel & 31), (pixel & 0x8000) ? 255 : 0);
+        }
+    }
+    return image;
 }
 QImage decodeLwd(const QString &path,const LodIndex &index,const LodEntry &entry,QString &error) {
     const auto h=readLodBytes(path,entry,0,96); const auto info=readPictureInfo(index,h,entry.size);

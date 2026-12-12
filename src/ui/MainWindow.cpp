@@ -261,13 +261,11 @@ void MainWindow::chooseBackend() {
 }
 void MainWindow::chooseArchive() {
     previewTimer_->stop();
-    if (executable_.isEmpty()) { QMessageBox::information(this, "mmarch not found", "Select the installed mmarch executable first."); chooseBackend(); return; }
     const QStringList paths = QFileDialog::getOpenFileNames(this, "Open archive", QSettings().value("archive/lastDirectory", QDir::homePath()).toString(), "Game archives (*.lod *.LOD *.snd *.SND *.vid *.VID *.pac *.lwd *.LWD *.hwl *.HWL *.mm6 *.mm7 *.dod);;All files (*)");
     if (!paths.isEmpty()) openArchives(paths);
 }
 void MainWindow::openArchive(const QString &path) { openArchives({path}); }
 void MainWindow::openArchives(const QStringList &paths) {
-    if (executable_.isEmpty()) { QMessageBox::warning(this, "mmarch not found", "Use Settings → Choose mmarch executable, then reopen the archive."); return; }
     for (const auto &path : paths) {
         const auto absolute = QFileInfo(path).absoluteFilePath();
         if (!openQueue_.contains(absolute)) openQueue_ << absolute;
@@ -467,7 +465,7 @@ void MainWindow::finished() {
 }
 void MainWindow::refreshActions() {
     if(operationTimer_){if(busy_&&!operationTimer_->isActive())operationTimer_->start();else if(!busy_)operationTimer_->stop();}
-    const bool ready = !busy_ && !archive_.isEmpty() && !executable_.isEmpty();
+    const bool ready = !busy_ && !archive_.isEmpty() && (!executable_.isEmpty() || mmqt::isSpecialArchive(archive_));
     const bool writable = ready && !mmqt::isSpecialArchive(archive_) && QFileInfo(archive_).isWritable() && !QFileInfo(archive_).isSymLink();
     const auto selected = selection();
     const auto count = selected.size();
@@ -481,7 +479,7 @@ void MainWindow::refreshActions() {
     copyResources_->setEnabled(ready&&count>0&&!mmqt::isSpecialArchive(archive_));cutResources_->setEnabled(writable&&count>0);
     pasteResources_->setEnabled(writable&&!clipboardNames_.isEmpty()&&clipboardArchive_!=archive_);
     merge_->setEnabled(writable); paletteImport_->setEnabled(writable && QFileInfo(archive_).suffix().compare("lod",Qt::CaseInsensitive)==0);
-    recentMenu_->setEnabled(!busy_); const bool textSelected=count==1 && QSet<QString>{"txt","ini","lua","csv","tsv","json","xml","cfg","log","md","str","tab"}.contains(QFileInfo(selected.value(0)).suffix().toLower()); builtin_->setEnabled(ready && textSelected && writable); tableEdit_->setEnabled(ready && textSelected && writable); replace_->setEnabled(writable && count==1); properties_->setEnabled(ready && count==1); copyImage_->setEnabled(ready && count==1 && !displayedPreview_.image.isNull() && displayedResource_==selected.value(0)); compare_->setEnabled(ready && !mmqt::isSpecialArchive(archive_)); hex_->setEnabled(ready && count==1); rawHex_->setEnabled(ready && count==1);
+    recentMenu_->setEnabled(!busy_); const bool textSelected=count==1 && QSet<QString>{"txt","ini","lua","csv","tsv","json","xml","cfg","log","md","str","tab"}.contains(QFileInfo(selected.value(0)).suffix().toLower()); builtin_->setEnabled(ready && textSelected && writable); tableEdit_->setEnabled(ready && textSelected && writable); replace_->setEnabled(writable && count==1); properties_->setEnabled(ready && count==1); copyImage_->setEnabled(ready && count==1 && !displayedPreview_.image.isNull() && displayedResource_==selected.value(0)); compare_->setEnabled(ready); hex_->setEnabled(ready && count==1); rawHex_->setEnabled(ready && count==1);
     editor_->setEnabled(!busy_); new_->setEnabled(!busy_ && !executable_.isEmpty()); closeTab_->setEnabled(!busy_ && tabs_->count() > 0); tabs_->setEnabled(!busy_);
     external_->setEnabled(ready && count == 1); prepare_->setEnabled(ready && count > 0);
     reimport_->setEnabled(writable && !editFile_.isEmpty()); encoding_->setEnabled(!busy_); previewAction_->setEnabled(!busy_);

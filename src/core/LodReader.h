@@ -16,6 +16,7 @@ QByteArray readLodBytes(const QString &path, const LodEntry &entry, qint64 start
 struct PictureInfo { QSize dimensions; int palette = -1; bool fullColor = false; };
 PictureInfo readPictureInfo(const LodIndex &index, const QByteArray &header, qint64 storedSize);
 QImage decodeIndexed(const QString &path, const LodIndex &index, const LodEntry &entry);
+QImage decodeHwl(const QString &path, const LodEntry &entry, QString &error);
 QImage decodeLwd(const QString &path, const LodIndex &index, const LodEntry &entry, QString &error);
 struct PaletteResource { int id = -1; QString archive, name; QByteArray rgb; };
 QList<PaletteResource> paletteResources(const QString &archive);

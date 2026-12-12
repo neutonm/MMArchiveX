@@ -91,7 +91,7 @@ QHash<QString,ResourceStats> resourceStats(const QString &path) {
         ResourceStats s; s.stored=e.size;
         if(ext=="snd") s.expanded=e.unpackedSize?e.unpackedSize:e.size;
         else if(ext=="vid") s.expanded=e.size; // container itself adds no compression
-        else if(index.kind=="heroes") s.expanded=e.unpackedSize;
+        else if(index.kind=="heroes" || index.kind=="hwl") s.expanded=e.unpackedSize;
         else if(f.seek(e.offset)) {
             const auto h=f.read(qMin(qint64(96),e.size));
             const auto info=readPictureInfo(index,h,e.size);
@@ -117,6 +117,7 @@ QHash<QString,QString> resourceExtensions(const QString &path) {
     QFile f(path); if(!f.open(QIODevice::ReadOnly)) return out;
     for(const auto &entry:index.entries) {
         if(!QFileInfo(entry.name).suffix().isEmpty()) continue;
+        if(index.kind=="hwl") { out.insert(entry.name.toCaseFolded(),"PNG"); continue; }
         if(snd) { out.insert(entry.name.toCaseFolded(),"WAV"); continue; }
         if(!f.seek(entry.offset)) continue;
         if(vid) { const auto magic=f.read(4); if(isSmacker(magic)) out.insert(entry.name.toCaseFolded(),"SMK"); else if(isBink(magic))out.insert(entry.name.toCaseFolded(),"BIK"); continue; }
@@ -151,6 +152,7 @@ QString archiveTypeName(const QString &path) {
     const auto idx=readLodIndex(path);
     if(!idx.error.isEmpty()) return ext.toUpper()+" — layout not identified";
     if(ext=="lwd") return "LWD textures (LOD layout)";
+    if(idx.kind=="hwl") return "HWL hardware textures (D3DT)";
     if(ext=="hwl") return "HWL (LOD layout)";
     QFile f(path);QByteArray header;if(f.open(QIODevice::ReadOnly))header=f.read(84);
     const auto version=header.mid(4).toUpper(); const auto kind=idx.kind;

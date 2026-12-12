@@ -7,6 +7,7 @@ A native, cross-platform alternative to MMArchive for Might and Magic modding. B
 ## Features
 
 - Browse, create, modify, optimize and compare archives; transfer resources between tabs.
+- Browse and compare read-only MM7/8 LWD and HWL archives. Preview full-color LWD textures and export them as BMP. Export HWL textures and sprites as PNG with transparency.
 - Preview images, palettes, fonts, sprites, audio, Smacker and Bink videos.
 - Edit text and tab-separated game tables, including multiline cells.
 - Explore MM7 indoor and outdoor maps with a textured 3D fly camera, sprites, lights and entity markers; export OBJ meshes.
