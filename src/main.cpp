@@ -1,4 +1,6 @@
 #include "ui/MainWindow.h"
+#include "ArchiveLaunch.h"
+#include <QFileInfo>
 #include <QApplication>
 #include <QIcon>
 #include <QPixmap>
@@ -30,12 +32,27 @@ int main(int argc, char *argv[]) {
 #ifdef Q_OS_LINUX
     app.setDesktopFileName(QStringLiteral("mmarchivex"));
 #endif
+    QStringList paths;
+    for (const auto &arg : app.arguments().mid(1)) paths.append(QFileInfo(arg).absoluteFilePath());
+    ArchiveLaunch launch;
+    // A platform plugin can process socket events while constructing the first window.
+    const auto startupFiles = QObject::connect(&launch, &ArchiveLaunch::filesReceived,
+                                                &app, [&paths](const QStringList &files) { paths += files; });
+    if (launch.route(paths, settings.value(ArchiveLaunch::reuseSetting, true).toBool())) return 0;
+
     const QPixmap artwork(QStringLiteral(":/icons/mmarchivex.png"));
     QIcon icon;
     for (int size : {16, 24, 32, 48, 64, 128, 256})
         icon.addPixmap(artwork.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     app.setWindowIcon(icon);
     MainWindow window; window.show();
-    if (app.arguments().size() > 1) window.openArchives(app.arguments().mid(1));
+    QObject::disconnect(startupFiles);
+    QObject::connect(&launch, &ArchiveLaunch::filesReceived, &window, [&window](const QStringList &files) {
+        window.openArchives(files);
+        window.setWindowState(window.windowState() & ~Qt::WindowMinimized);
+        window.raise();
+        window.activateWindow();
+    });
+    if (!paths.isEmpty()) window.openArchives(paths);
     return app.exec();
 }

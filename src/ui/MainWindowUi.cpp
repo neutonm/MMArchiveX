@@ -99,6 +99,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include "PreviewWidgets.h"
 #include "PreferencesDialog.h"
+#include "ArchiveLaunch.h"
 #include "FileAssociations.h"
 #ifdef MMQT_ENABLE_3D
 #include "MapPreviewWidget.h"
@@ -540,7 +541,13 @@ void MainWindow::buildUi() {
         dialog.addPage("Tools", "External programs and archive backend", {});
         dialog.addCommand(configure_,executable_.isEmpty()?QString("mmarch not detected"):executable_);
         dialog.addCommand(editor_,editorExecutable_.isEmpty()?QString("System default editor"):editorExecutable_);
-        dialog.addPage("File associations", "Register MMArchiveX with the operating system", {});
+        QAction reuseFiles("Open associated files in an existing window", &dialog);
+        reuseFiles.setCheckable(true);
+        reuseFiles.setChecked(QSettings().value(ArchiveLaunch::reuseSetting, true).toBool());
+        connect(&reuseFiles, &QAction::toggled, &dialog, [](bool enabled) {
+            QSettings().setValue(ArchiveLaunch::reuseSetting, enabled);
+        });
+        dialog.addPage("File associations", "Choose how files open from your file manager", {&reuseFiles});
         dialog.addCommand(associations,"Registers LOD, SND, VID, PAC, LWD, HWL and saved-game extensions. Existing defaults are changed only after an explicit choice.");
         dialog.exec();
     });
