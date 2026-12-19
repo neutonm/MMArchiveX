@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QtEndian>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include "core/MMArchBackend.h"
 using namespace mmqt;
 namespace {
@@ -99,7 +100,7 @@ private slots:
             case 1: bad.replace(table, 16, QByteArray(16, 'x')); break;
             case 2: qToLittleEndian<quint32>(0, bad.data() + table + 16); break;
             case 3: bad.replace(4, 6, "MMVIII"); break;
-            case 4: bad.replace(256, 5, "other"); break;
+            case 4: qToLittleEndian<quint32>(1, bad.data() + 276); break;
             }
             QVERIFY(writeFile(path, bad));
             result = backend.execute(request);
@@ -108,7 +109,77 @@ private slots:
             QCOMPARE(readFile(path), bad);
         }
         QCOMPARE(MMArchBackend::backupFiles(path, {}), backups);
+
+        // Simulate an importer that leaves the staged directory unsorted.
+        QVERIFY(writeFile(cli, R"SH(#!/bin/sh
+case "$1" in
+list) exit 0 ;;
+add) cp "$3" "$2" ;;
+*) exit 1 ;;
+esac
+)SH"));
+        const auto input = dir.filePath("replacement.bin");
+        QVERIFY(writeFile(input, original));
+        QVERIFY(writeFile(path, repaired));
+        Request add{Operation::Add, path, {input}, {}, false};
+        result = backend.execute(add);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(readFile(path), repaired);
+
+        add.autoSortDirectory = false;
+        result = backend.execute(add);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(readFile(path), original);
+
+        add.autoSortDirectory = true;
+        auto invalid = original;
+        invalid.replace(table + stride, 5, QByteArray("bETA\0", 5));
+        QVERIFY(writeFile(input, invalid));
+        result = backend.execute(add);
+        QVERIFY(!result.ok);
+        QVERIFY(result.error.contains("Duplicate"));
+        QCOMPARE(readFile(path), original);
+        QCOMPARE(MMArchBackend::backupFiles(path, {}), backups);
 #endif
+    }
+    void sortLodFormats_data() {
+        QTest::addColumn<QString>("type");
+        for (const auto *type : {"mmiconslod", "mmbitmapslod", "mmspriteslod", "mm6gameslod",
+                                 "mm78gameslod", "mm8loclod", "h3lod", "mm6save", "mm78save"})
+            QTest::newRow(type) << QString::fromLatin1(type);
+    }
+    void sortLodFormats() {
+        QFETCH(QString, type);
+        const auto cli = QStandardPaths::findExecutable("mmarch");
+        if (cli.isEmpty()) QSKIP("Requires mmarch");
+        MMArchBackend backend(cli);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(type + ".lod");
+        const auto z = dir.filePath("z.txt"), a = dir.filePath("a.txt"), b = dir.filePath("b.txt");
+        QVERIFY(writeFile(z, "last"));
+        QVERIFY(writeFile(a, "first"));
+        QVERIFY(writeFile(b, "middle"));
+        auto result = backend.execute({Operation::Create, path, {}, {}, false, type});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        Request add{Operation::Add, path, {z, a}, {}, false};
+        add.autoSortDirectory = false;
+        result = backend.execute(add);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        const int table = type == "h3lod" ? 92 : 288;
+        const int stride = type == "mm8loclod" ? 76 : 32;
+        auto expected = readFile(path);
+        if (expected.mid(table, 5) == "z.txt")
+            expected.replace(table, 2 * stride, expected.mid(table + stride, stride) + expected.mid(table, stride));
+        result = backend.execute({Operation::RepairDirectoryOrder, path, {}, {}, false});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(readFile(path), expected);
+        result = backend.execute({Operation::Add, path, {b}, {}, false});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.entries, (QStringList{"a.txt", "b.txt", "z.txt"}));
+        result = backend.execute({Operation::Remove, path, {"b.txt"}, {}, false});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.entries, (QStringList{"a.txt", "z.txt"}));
     }
     void backupAndRestore() {
 #ifdef Q_OS_WIN
@@ -139,7 +210,7 @@ esac
             out.replace(0,4,QByteArray("LOD\0",4)); out.replace(4,4,"MMVI"); out.replace(256,5,"icons");
             p32(172,1); p32(272,288); qToLittleEndian<quint16>(names.size(),out.data()+284);
             for(int i=0;i<names.size();++i) { out.replace(288+32*i,names[i].size(),names[i]); p32(304+32*i,32*names.size()+i); p32(308+32*i,1); }
-            out.append(QByteArray(names.size(),'x')); return out;
+            out.append(QByteArray(names.size(),'x')); p32(276, out.size()-288); return out;
         };
         const auto target=d.filePath("target.lod"), source=d.filePath("source.lod"), cli=d.filePath("fake-mmarch");
         const auto original=fixture({"a.txt"}), input=fixture({"b.txt"}), expected=fixture({"a.txt","b.txt"});
@@ -168,7 +239,9 @@ esac
         auto lod=[](const QList<QPair<QByteArray,QByteArray>> &entries,int gap=0){
             QByteArray out(288+32*entries.size()+gap,'\0');out.replace(0,4,QByteArray("LOD\0",4));out.replace(4,4,"MMVI");out.replace(256,5,"icons");
             auto p32=[&](int pos,quint32 v){qToLittleEndian<quint32>(v,out.data()+pos);};p32(172,1);p32(272,288);qToLittleEndian<quint16>(quint16(entries.size()),out.data()+284);
-            for(int i=0;i<entries.size();++i){const auto &entry=entries[i];out.replace(288+i*32,entry.first.size(),entry.first);p32(304+i*32,out.size()-288);p32(308+i*32,entry.second.size());out+=entry.second;}return out;
+            for(int i=0;i<entries.size();++i){const auto &entry=entries[i];out.replace(288+i*32,entry.first.size(),entry.first);p32(304+i*32,out.size()-288);p32(308+i*32,entry.second.size());out+=entry.second;}
+            p32(276, out.size()-288);
+            return out;
         };
         const auto target=d.filePath("target.lod"), source=d.filePath("source.lod"), cli=d.filePath("mmarch");
         const auto compact=lod({{"a.txt","text"}}), padded=lod({{"a.txt","text"}},100), input=lod({{"b.txt","string"}}), merged=lod({{"a.txt","text"},{"b.txt","string"}}), empty=lod({});

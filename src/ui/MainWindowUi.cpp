@@ -501,6 +501,7 @@ void MainWindow::buildUi() {
     auto *confirmImport=settingToggle("Confirm resource imports","archive/confirmImport");auto *confirmDelete=settingToggle("Confirm resource deletion","archive/confirmDelete");settings->addActions({confirmImport,confirmDelete});
     auto *inheritType=settingToggle("Preselect active archive type when creating archives","archive/inheritType");
     auto *backupTransfer=settingToggle("Back up archives before resource transfers","archive/backupTransfer");
+    auto *autoSortDirectory = settingToggle("Sort LOD directories after edits", "archive/autoSortDirectory", true);
     auto *backupOptimize=settingToggle("Back up archives before optimization","archive/backupOptimize");
     tablePreviewAction_=settingToggle("Detect tab-delimited data tables in previews","preview/dataTables");
     connect(tablePreviewAction_, &QAction::toggled, this, [this] {
@@ -539,7 +540,7 @@ void MainWindow::buildUi() {
         dialog.addPage("Multimedia", "Playback, looping and compatibility", {autoAudio_,loopAudio_,autoVideo_,loopVideo_,nativeSmacker,binkBuffered,binkCompat,quickLoop,diskCache});
         dialog.addSlider("Playback volume",volume);
         dialog.addCommand(clearCache);
-        dialog.addPage("Archives", "Backups and operation confirmations", {backup_,backupTransfer,backupOptimize,confirmImport,confirmDelete});
+        dialog.addPage("Archives", "Directory order, backups and confirmations", {autoSortDirectory,backup_,backupTransfer,backupOptimize,confirmImport,confirmDelete});
         dialog.addBackupOptions();
         dialog.addPage("Tools", "External programs and archive backend", {});
         dialog.addCommand(configure_,executable_.isEmpty()?QString("mmarch not detected"):executable_);

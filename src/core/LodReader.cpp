@@ -58,7 +58,13 @@ LodIndex readHwlDirectory(QFile &file, qint64 table) {
 
 }
 bool isSpecialArchive(const QString &path) { const auto ext=QFileInfo(path).suffix().toLower(); return ext=="lwd" || ext=="hwl"; }
-LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
+bool supportsDirectoryRepair(const QString &path) {
+    if (QFileInfo(path).suffix().compare("lod", Qt::CaseInsensitive) != 0) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    return file.read(4) == QByteArray("LOD\0", 4);
+}
+LodIndex readLodIndex(const QString &path, LodDirectoryOrder *repair) {
     LodIndex out; QFile file(path);
     auto fail=[&](const QString &e){ out.entries.clear(); out.error=e; return out; };
     if(!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
@@ -79,12 +85,11 @@ LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
     const auto directory=file.read(count*stride); if(directory.size()!=count*stride) return fail("Incomplete directory.");
     qint64 chapterEnd = file.size();
     QMap<QByteArray, QByteArray> records;
-    if (repair) {
-        if (version != "MMVI" || out.kind != "icons" || stride != 32)
-            return fail("Directory repair requires a single MMVI icons chapter.");
+    // MM offsets are chapter-relative. Heroes III uses absolute file offsets.
+    if (repair && base != 0) {
         const qint64 chapterSize = u32(header, 276);
         if (chapterSize < directory.size() || chapterSize > file.size() - table)
-            return fail("Invalid icons chapter length.");
+            return fail("Invalid LOD chapter length.");
         chapterEnd = table + chapterSize;
     }
     QSet<QString> names;
@@ -93,16 +98,16 @@ LodIndex readLodIndex(const QString &path, IconsDirectoryOrder *repair) {
         e.name=fixed(row,0,out.nameSize); e.offset=base+u32(row,out.nameSize); e.size=u32(row,out.nameSize+4);
         e.nameField=row.left(out.nameSize);
         e.directoryFields=row.mid(out.nameSize+8);
-        if(out.kind=="heroes") { e.unpackedSize=e.size; if(u32(row,28)) e.size=u32(row,28); }
+        if(base == 0) { e.unpackedSize=e.size; if(u32(row,28)) e.size=u32(row,28); }
         if (e.name.isEmpty() || e.offset < table + count*stride || e.offset > chapterEnd || e.size > chapterEnd - e.offset)
             return fail("Invalid LOD entry: " + e.name);
         if (repair) {
             const auto end = row.indexOf('\0');
-            if (end < 0 || end >= out.nameSize) return fail("Unterminated icons entry name: " + e.name);
+            if (end < 0 || end >= out.nameSize) return fail("Unterminated LOD entry name: " + e.name);
             auto key = row.left(end);
             for (char &ch : key)
                 if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
-            if (records.contains(key)) return fail("Duplicate icons directory name: " + e.name);
+            if (records.contains(key)) return fail("Duplicate LOD directory name: " + e.name);
             records.insert(key, row);
         } else {
             const auto key = e.name.toCaseFolded();

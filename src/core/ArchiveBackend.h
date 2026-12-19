@@ -24,6 +24,7 @@ struct Request {
     QDateTime sourceModified;
     bool cut = false;
     bool preserveStored = false;
+    bool autoSortDirectory = true;
 };
 struct ResourceStats { qint64 stored = -1; qint64 expanded = -1; };
 struct Result {

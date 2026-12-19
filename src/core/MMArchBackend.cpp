@@ -168,6 +168,7 @@ Result MMArchBackend::execute(const Request &r) const {
         auto result=modify(r);if(!result.ok||!r.cut)return result;
         Request deletion{Operation::Remove,r.sourceArchive,r.files,{},r.backup};
         deletion.expectedSize=r.sourceSize;deletion.expectedModified=r.sourceModified;deletion.backupDirectory=r.backupDirectory;deletion.backupLimit=r.backupLimit;deletion.preserveStored=true;
+        deletion.autoSortDirectory = r.autoSortDirectory;
         const auto removed=modify(deletion, isSpecialArchive(r.archive) || isSpecialArchive(r.sourceArchive));
         result.sourceRemoved=removed.ok;
         if(!removed.ok)result.message+="\nCopied successfully, but source was not deleted: "+removed.error;
@@ -237,18 +238,27 @@ Result MMArchBackend::create(const Request &r) const {
     if (!QFile::rename(work, r.archive)) return failure("Cannot publish new archive (destination may already exist).");
     return success("Created " + r.archive, check.entries);
 }
+static QString writeSortedDirectory(const QString &work, const LodDirectoryOrder &order) {
+    QFile file(work);
+    if (!file.open(QIODevice::ReadWrite) || !file.seek(order.offset) || file.read(order.original.size()) != order.original)
+        return "Cannot verify the staged directory.";
+    if (!file.seek(order.offset) || file.write(order.sorted) != order.sorted.size() || !file.flush())
+        return "Cannot write the sorted directory.";
+    return {};
+}
+
 Result MMArchBackend::repairDirectoryOrder(const Request &r) const {
     QLockFile lock(r.archive + ".mmarchiveqt.lock");
     if (!lock.tryLock(0)) return failure("Cannot lock archive for directory repair.");
     const QFileInfo source(r.archive);
     if (source.isSymLink() || !source.isWritable() || source.suffix().compare("lod", Qt::CaseInsensitive) != 0)
-        return failure("Directory repair requires a writable MMVI icons LOD.");
+        return failure("Directory repair requires a writable LOD.");
     const auto size = source.size();
     const auto modified = source.lastModified();
     if (r.expectedSize >= 0 && (r.expectedSize != size || r.expectedModified != modified))
         return failure("Archive changed before directory repair.");
 
-    IconsDirectoryOrder order;
+    LodDirectoryOrder order;
     const auto index = readLodIndex(r.archive, &order);
     if (!index.error.isEmpty()) return failure(index.error);
     if (order.original == order.sorted) {
@@ -260,12 +270,8 @@ Result MMArchBackend::repairDirectoryOrder(const Request &r) const {
     QTemporaryDir stage(source.absolutePath() + "/.mmarchivex-XXXXXX");
     const auto work = stage.filePath(source.fileName());
     if (!stage.isValid() || !QFile::copy(r.archive, work)) return failure("Cannot stage archive for directory repair.");
-    QFile file(work);
-    if (!file.open(QIODevice::ReadWrite) || !file.seek(order.offset) || file.read(order.original.size()) != order.original)
-        return failure("Cannot verify the staged directory.");
-    if (!file.seek(order.offset) || file.write(order.sorted) != order.sorted.size() || !file.flush())
-        return failure("Cannot write the sorted directory.");
-    file.close();
+    const auto error = writeSortedDirectory(work, order);
+    if (!error.isEmpty()) return failure(error);
     auto result = list(work);
     if (!result.ok) return result;
     result.message = QString("Repaired directory order for %1 entries.").arg(index.entries.size());
@@ -511,6 +517,19 @@ Result MMArchBackend::commitStaged(const Request &r, const QString &work, qint64
     const QFileInfo now(r.archive);
     if (now.size() != originalSize || now.lastModified() != originalModified) return failure("Archive changed externally; original was not overwritten.");
     if(cancelled())return failure("Operation cancelled; original archive unchanged.");
+    if (r.autoSortDirectory && r.operation != Operation::RepairDirectoryOrder && supportsDirectoryRepair(work)) {
+        LodDirectoryOrder order;
+        const auto index = readLodIndex(work, &order);
+        if (!index.error.isEmpty()) return failure(index.error);
+        if (order.original != order.sorted) {
+            const auto error = writeSortedDirectory(work, order);
+            if (!error.isEmpty()) return failure(error);
+            const auto sorted = list(work);
+            if (!sorted.ok) return sorted;
+            result.entries = sorted.entries;
+            result.message += " Directory order repaired.";
+        }
+    }
     QString backup;
     if (r.backup || r.operation==Operation::Merge || r.operation==Operation::BatchRename) {
         backup = uniqueBackup(r.archive,r.backupDirectory);

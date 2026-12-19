@@ -372,7 +372,9 @@ void MainWindow::start(const Request &request, Purpose purpose) {
     if (busy_) return;
     previewTimer_->stop(); clearPreview(); if(thumbCancel_) thumbCancel_->store(true);
     if (request.operation != Operation::Extract && request.operation != Operation::Version && request.operation != Operation::Compare && (request.operation != Operation::List || listings_.contains(request.archive))) invalidatePreviews();
-    pending_ = request;pending_.backupDirectory=QSettings().value("archive/backupDirectory").toString();pending_.backupLimit=QSettings().value("archive/backupLimit",0).toInt();purpose_ = purpose; busy_ = true; refreshActions(); progress_->show();status_->setText("Working…");operationClock_.start();operationCancel_=std::make_shared<std::atomic_bool>(false);cancelOperation_->setEnabled(true);cancelOperation_->show();
+    pending_ = request;
+    pending_.autoSortDirectory = QSettings().value("archive/autoSortDirectory", true).toBool();
+    pending_.backupDirectory=QSettings().value("archive/backupDirectory").toString();pending_.backupLimit=QSettings().value("archive/backupLimit",0).toInt();purpose_ = purpose; busy_ = true; refreshActions(); progress_->show();status_->setText("Working…");operationClock_.start();operationCancel_=std::make_shared<std::atomic_bool>(false);cancelOperation_->setEnabled(true);cancelOperation_->show();
     const auto executable = executable_;
     const auto cancel=operationCancel_;const auto job=pending_;
     watcher_.setFuture(QtConcurrent::run([executable, request=job,cancel]{
@@ -1206,7 +1208,7 @@ void MainWindow::repairDirectoryOrder() {
         return;
     }
     if (QMessageBox::question(this, "Repair Directory Order",
-            "Check the MMVI icons directory and sort its entries for game lookup?",
+            "Check the LOD directory and sort its entries for game lookup?",
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
     start({Operation::RepairDirectoryOrder, archive_, {}, {}, backup_->isChecked()});
 }
