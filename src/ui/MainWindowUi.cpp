@@ -301,8 +301,10 @@ void MainWindow::buildUi() {
         auto *window=new FullscreenImage(displayedPreview_.image,this);window->setWindowTitle(displayedPreview_.name);window->showFullScreen();window->setFocus();
     });previewLayout->addWidget(quick);
     encoding_ = new QComboBox(pane);
-    encoding_->addItems({"UTF-8", "Windows-1252", "Windows-1250", "Windows-1251", "ISO-8859-1"});
-    encoding_->setCurrentText(QSettings().value("preview/encoding", "Windows-1252").toString());
+    encoding_->addItems({"Auto", "UTF-8", "Windows-1252", "Windows-1250", "Windows-1251", "ISO-8859-1"});
+    // Upgrade the old default once, preserving subsequent manual overrides.
+    const auto previous = QSettings().value("preview/encoding", "Windows-1252").toString();
+    encoding_->setCurrentText(QSettings().value("preview/textEncoding", previous == "Windows-1252" ? QString("Auto") : previous).toString());
     encoding_->hide();auto *encodingGroup=new QActionGroup(encodingMenu);encodingGroup->setExclusive(true);
     for(int i=0;i<encoding_->count();++i){auto *a=encodingMenu->addAction(encoding_->itemText(i));a->setCheckable(true);encodingGroup->addAction(a);a->setChecked(i==encoding_->currentIndex());connect(a,&QAction::triggered,encoding_,[this,i]{if(!busy_)encoding_->setCurrentIndex(i);});connect(encoding_,&QComboBox::currentIndexChanged,a,[a,i](int index){a->setChecked(index==i);});}
     connect(encoding_,&QComboBox::currentTextChanged,encodingButton,[encodingButton](const QString &v){encodingButton->setToolTip("Text encoding: "+v);});encodingButton->setToolTip("Text encoding: "+encoding_->currentText());
@@ -419,7 +421,7 @@ void MainWindow::buildUi() {
     editTimer_ = new QTimer(this); editTimer_->setInterval(1500); editTimer_->start();
     connect(editTimer_, &QTimer::timeout, this, &MainWindow::showEditState);
     connect(previewTimer_, &QTimer::timeout, this, &MainWindow::requestPreview);
-    connect(encoding_, &QComboBox::currentTextChanged, this, [this](const QString &value){ QSettings().setValue("preview/encoding", value); if (!busy_ && displayedPreview_.text) renderPreview(displayedPreview_); });
+    connect(encoding_, &QComboBox::currentTextChanged, this, [this](const QString &value){ QSettings().setValue("preview/textEncoding", value); if (!busy_ && displayedPreview_.text) renderPreview(displayedPreview_); });
     const auto redrawImage=[this]{if(displayedPreview_.image.isNull()||preview_->currentIndex()!=0)return;
         const int percent=zoom_->currentText().chopped(1).toInt();
         auto target=(displayedPreview_.originalSize.isValid()?displayedPreview_.originalSize:displayedPreview_.image.size())*(percent/100.0);

@@ -32,6 +32,14 @@ QByteArray fixtureLod(const QByteArray &kind,const QByteArray &name,const QByteA
 class PreviewTests : public QObject {
     Q_OBJECT
 private slots:
+    void textEncoding() {
+        const auto knight = QByteArray::fromHex("d0fbf6e0f0fc"); // Рыцарь
+        QCOMPARE(previewEncoding("Name\t" + knight, "Auto"), QString("Windows-1251"));
+        QCOMPARE(previewEncoding(knight, "Windows-1252"), QString("Windows-1252"));
+        QCOMPARE(previewEncoding(QByteArray::fromHex("636166e9"), "Auto"), QString("Windows-1252"));
+        QCOMPARE(previewEncoding(QByteArray::fromHex("d0a0d18bd186d0"), "Auto", true), QString("UTF-8"));
+        QCOMPARE(previewEncoding(QByteArray::fromHex("efbbbf41"), "Auto"), QString("UTF-8"));
+    }
     void smackerPcmCycle() {
         constexpr int rate=22050, period=69810;
         QByteArray pcm((period+4096)*2,'\0');

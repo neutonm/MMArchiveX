@@ -1,3 +1,4 @@
+#include <QStringDecoder>
 #include "Preview.h"
 #include "MMArchBackend.h"
 #include "LodReader.h"
@@ -27,6 +28,30 @@
 #include <QHash>
 #include <QStorageInfo>
 namespace mmqt {
+QString previewEncoding(const QByteArray &bytes, const QString &selection, bool truncated) {
+    if (selection != "Auto") return selection;
+    if (bytes.startsWith("\xef\xbb\xbf")) return "UTF-8";
+
+    // A preview can end partway through a UTF-8 character.
+    QStringDecoder utf8(QStringDecoder::Utf8, truncated ? QStringConverter::Flags{}
+                                                       : QStringConverter::Flag::Stateless);
+    const QString decoded = utf8.decode(bytes);
+    if (!utf8.hasError() && decoded.size() != bytes.size()) return "UTF-8";
+
+    // Accents are usually isolated in Western text. Look for runs of
+    // Windows-1251 letters, allowing Latin headings and numeric columns.
+    int run = 0;
+    for (unsigned char ch : bytes) {
+        if (ch >= 0xc0 || ch == 0xa8 || ch == 0xb8 || ch == 0xaa || ch == 0xba ||
+            ch == 0xaf || ch == 0xbf || ch == 0xb2 || ch == 0xb3 || ch == 0xa5 || ch == 0xb4) {
+            if (++run >= 4) return "Windows-1251";
+        } else {
+            run = 0;
+        }
+    }
+    return "Windows-1252";
+}
+
 // MM6/7/8 single-byte bitmap fonts: 32-byte header, 256 triples of
 // signed 32-bit metrics, 256 uint32 offsets relative to the pixel data.
 QImage decodeFontAtlas(const QByteArray &b,int &height,int &glyphs,int &first,int &last) {

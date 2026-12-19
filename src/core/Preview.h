@@ -12,6 +12,7 @@
 #include "maps/MapScene.h"
 #endif
 namespace mmqt {
+QString previewEncoding(const QByteArray &bytes, const QString &selection, bool truncated = false);
 struct WaveInfo {
     QString codec;
     int sampleRate=0, channels=0, bits=0;

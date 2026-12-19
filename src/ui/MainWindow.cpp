@@ -712,7 +712,7 @@ void MainWindow::renderPreview(const mmqt::PreviewData &data) {
     }
     QString text;
     if (data.text) {
-        text = decodePreview(data.bytes, encoding_->currentText());
+        text = decodePreview(data.bytes, mmqt::previewEncoding(data.bytes, encoding_->currentText(), data.truncated));
         if (tablePreview_) {
             preview_->removeWidget(tablePreview_);
             tablePreview_->deleteLater();
@@ -959,8 +959,8 @@ bool MainWindow::savePreviewTable(const QString &value) {
         QMessageBox::warning(this, tr("Archive changed"), tr("Refresh the preview before saving this cell."));
         return false;
     }
-    const auto encoding = encoding_->currentText();
     const auto raw = displayedPreview_.bytes;
+    const auto encoding = mmqt::previewEncoding(raw, encoding_->currentText());
     const bool bom = encoding == "UTF-8" && raw.startsWith("\xef\xbb\xbf");
     const auto bytes = bom ? raw.mid(3) : raw;
     const auto encode = textEncoder(encoding);
@@ -991,7 +991,7 @@ bool MainWindow::savePreviewTable(const QString &value) {
     return true;
 }
 void MainWindow::editTextFile(const QString &path, const QByteArray &raw, bool tableMode) {
-    const auto encoding = encoding_->currentText();
+    const auto encoding = mmqt::previewEncoding(raw, encoding_->currentText());
     const bool bom = encoding == "UTF-8" && raw.startsWith("\xef\xbb\xbf");
     const auto bytes = bom ? raw.mid(3) : raw;
     const auto encode = textEncoder(encoding);
