@@ -12,6 +12,7 @@ if(MMQT_NATIVE_SMACKER)
     # Populate only: upstream is compiled by our own static-library target.
     FetchContent_Declare(libsmacker
       URL https://downloads.sourceforge.net/project/libsmacker/libsmacker-1.2/libsmacker-1.2.0r43.tar.gz
+      URL_HASH SHA256=e259b0ea31d205f490d840c5612ab8fb9c8f6f738cbafd0cbb8ddb2e89ad42ab
       SOURCE_SUBDIR _mmqt_no_upstream_cmake)
     FetchContent_MakeAvailable(libsmacker)
     set(smk_dir "${libsmacker_SOURCE_DIR}")

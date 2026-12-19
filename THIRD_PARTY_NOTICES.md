@@ -8,4 +8,4 @@ MMArchiveX uses Qt 6, zlib, mmarch and optionally FFmpeg/FFprobe and libsmacker.
 - FFmpeg: https://ffmpeg.org/legal.html (external executables)
 - libsmacker: https://sourceforge.net/projects/libsmacker/ — LGPL; see `third_party/libsmacker/COPYING` and upstream notices.
 
-Static linking to libsmacker requires satisfying its LGPL terms, including the applicable relinking requirements when distributing binaries. The application source license has not yet been selected by the project owner; no open-source license is granted by this notice.
+Static linking to libsmacker requires satisfying its LGPL terms, including the applicable relinking requirements when distributing binaries. The MIT license in LICENSE covers MMArchiveX itself. Review the terms for the Qt libraries, plugins, compiler runtimes and multimedia codecs included in each release.

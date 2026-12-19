@@ -32,7 +32,13 @@ void registerFileAssociations(QWidget *parent){
     const auto reply=QMessageBox::question(parent,"File associations","Register MMArchiveX and make it the default application for LOD, SND, VID, PAC, LWD, HWL, MM6, MM7 and DOD files? Choose No to register without changing defaults.",QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::No);if(reply==QMessageBox::Cancel)return;
     const auto root=QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);QDir d(root);if(root.isEmpty()||!d.mkpath("mime/packages")||!d.mkpath("applications")||!d.mkpath("icons/hicolor/scalable/apps")){QMessageBox::warning(parent,"File associations","Cannot create user MIME/application directories.");return;}
     QString xml="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n";QString types;for(const auto &ext:extensions){xml+="  <mime-type type=\""+mime(ext)+"\"><comment>Might and Magic "+ext.toUpper()+" archive</comment><glob pattern=\"*."+ext+"\"/></mime-type>\n";types+=mime(ext)+";";}xml+="</mime-info>\n";
-    auto path=QCoreApplication::applicationFilePath();path.replace("\\","\\\\\\\\");path.replace("\"","\\\\\"");path.replace("$","\\\\$");path.replace("`","\\\\`");path.replace("%","%%");
+    // AppImage mount paths disappear when the process exits.
+    auto path=QCoreApplication::applicationFilePath();
+    const auto appDir=qEnvironmentVariable("APPDIR");
+    const auto image=qEnvironmentVariable("APPIMAGE");
+    if (!appDir.isEmpty() && path.startsWith(appDir + '/') && QFileInfo(image).isExecutable())
+        path=image;
+    path.replace("\\","\\\\\\\\");path.replace("\"","\\\\\"");path.replace("$","\\\\$");path.replace("`","\\\\`");path.replace("%","%%");
     const auto desktop=QString("[Desktop Entry]\nType=Application\nName=MMArchiveX\nComment=Browse Might and Magic archives\nExec=\"%1\" %F\nIcon=mmarchivex\nTerminal=false\nCategories=Utility;Archiving;\nMimeType=%2\n").arg(path,types);
     if(!writeFile(d.filePath("mime/packages/mmarchivex-mime.xml"),xml.toUtf8())||!writeFile(d.filePath("applications/mmarchivex.desktop"),desktop.toUtf8())||!run("update-mime-database",{d.filePath("mime")})){QMessageBox::warning(parent,"File associations","Could not finish MIME registration. Check update-mime-database and user directory permissions.");return;}
     QFile icon(":/icons/mmarchivex.svg");
