@@ -25,7 +25,7 @@ chmod +x "$image"
 
 If FUSE is unavailable, run `"./$image" --appimage-extract-and-run`. Keep the file in a stable location if registering file associations. The images target Debian Trixie and compatible systems with a graphical desktop, compatible glibc and system graphics drivers. Older distributions may require a build targeting an older baseline.
 
-The archive operations that invoke mmarch still need that executable. The optional external FFmpeg and FFprobe commands for compatibility playback and thumbnails are separate from the bundled multimedia libraries.
+The AppImage includes mmarch. No separate backend installation is required. The optional external FFmpeg and FFprobe commands for compatibility playback and thumbnails are separate from the bundled multimedia libraries.
 
 ## Build
 
@@ -44,7 +44,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-Run `build/MMArchiveX` (`build/MMArchiveX.exe` on Windows). Install mmarch on PATH or select its executable in Preferences. FFmpeg/FFprobe on PATH enable compatibility video playback and thumbnails. Native Wayland relative input optionally uses `libwayland-dev`, `wayland-protocols` and `pkg-config`.
+Run `build/MMArchiveX` (`build/MMArchiveX.exe` on Windows). For an unpackaged developer build, put mmarch beside the application, install it on PATH or choose it in Preferences. FFmpeg/FFprobe on PATH enable compatibility video playback and thumbnails. Native Wayland relative input optionally uses `libwayland-dev`, `wayland-protocols` and `pkg-config`.
 
 The native Smacker decoder uses libsmacker 1.2.0r43. CMake prefers local source in `third_party/libsmacker`, otherwise downloads it during configuration. Run `cmake --build build --target vendor_smacker` after configuration to retain source for offline builds.
 
@@ -94,6 +94,12 @@ The first run needs network access. It caches the Windows SDK in `build-mingw-sd
 The driver accepts `X86_64_ROOT`, `ARM64_ROOT`, `MINGW_ROOT` and optional `X86_64_QT`, `ARM64_QT`, `MINGW_QT`. Both scripts forward extra CMake arguments such as `-DMMQT_ENABLE_3D=OFF`. Cross builds disable native Wayland relative input and tests by default. Use `-DBUILD_TESTING=ON` to compile tests for execution on the target.
 
 The lower-level `scripts/build.sh` stages files in `dist/<target>/`, with the application in `bin/`. It skips packaging. Use a fresh build directory when changing SDKs or compilers. The default directories are `build-<target>` and `build-cross-<target>`. Override with `BUILD_DIR` for a single build. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of two jobs.
+
+### Bundled archive backend
+
+The release scripts include mmarch 7.0.1 and its license in both Linux AppImages, all three ZIPs and the Windows installer. MMArchiveX uses a valid custom executable selected in Preferences first, then the copy beside the application, then PATH. If a saved path no longer exists, discovery runs again on launch.
+
+`tools/bundle-mmarch.sh` caches dependencies in `build-mmarch/`. Linux uses the upstream ARM64 and x86-64 executables. For Windows, it builds the published mmarch crate with its locked dependencies for 64-bit MinGW to avoid a separate 32-bit Visual C++ runtime installation. The first Windows build downloads a minimal Rust 1.90.0 toolchain into the project cache, using a locally extracted Debian rustup package if needed. The release scripts check SHA-256 hashes for the Linux binaries and the crate. End users do not need Rust.
 
 ### Build Linux AppImages
 
@@ -159,7 +165,7 @@ This builds the portable Windows x64 ZIP first, followed by Linux ARM64 and Linu
 
 ### Windows deployment
 
-Extract the entire `MMArchiveX-windows-x64.zip` and run `MMArchiveX/MMArchiveX.exe` with its DLLs and plugin folders in place. Users do not need to install Qt. Operations that call mmarch still require that separate tool. FFmpeg and FFprobe executables remain optional.
+Extract the entire `MMArchiveX-windows-x64.zip` and run `MMArchiveX/MMArchiveX.exe` with its DLLs and plugin folders in place. Users do not need to install Qt. The ZIP and installer include the 64-bit mmarch backend. Keep `mmarch.exe` beside `MMArchiveX.exe`. FFmpeg and FFprobe executables remain optional.
 
 To also generate `dist/MMArchiveX-windows-x64-setup.exe`, install NSIS on the build host and run:
 
@@ -188,7 +194,7 @@ The executable is `dist/windows-x86_64-static/bin/MMArchiveX.exe`. Windows suppl
 - Supply Qt built with `-static` for the target, including static platform, image and multimedia plugins, plus static archives for their dependencies. For Windows include the Windows platform plugin and a multimedia backend that uses Windows APIs or statically linked codecs. A shared Qt SDK cannot be converted by a linker flag.
 - The script selects `MMQT_STATIC=ON`, uses separate build directories and disables tests and Wayland relative input by default. If static OpenGL dependencies are unavailable, try `-DMMQT_ENABLE_3D=OFF` to omit the map viewer.
 - Before staging, the build runs `scripts/check-static.sh` with target objdump. It rejects unrecognized Windows DLL imports and Linux binaries with a dynamic loader or shared library dependencies. This checks direct imports only. Test startup and media playback on a clean target to catch libraries loaded at runtime.
-- Operations that invoke mmarch still require its executable. FFmpeg and FFprobe remain separate optional helpers. Review [third-party notices](THIRD_PARTY_NOTICES.md) and the licenses of all statically linked components before distributing builds.
+- The lower-level static build does not run the release packager. Place mmarch beside the executable or choose it in Preferences. FFmpeg and FFprobe remain separate optional helpers. Review [third-party notices](THIRD_PARTY_NOTICES.md) and the licenses of all statically linked components before distributing builds.
 
 ## Usage
 

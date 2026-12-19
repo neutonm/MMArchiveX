@@ -14,6 +14,7 @@ build_linux() {
         fi
     fi
     TARGET_ROOT=$sysroot TARGET_QT=$qt "$driver" "$variant" "$@"
+    "$root/tools/bundle-mmarch.sh" "$variant"
     if [[ ${BUILD_APPIMAGE:-1} == 1 ]]; then
         "$root/tools/package-appimage.py" "$variant" "$cpu" "$sysroot" "$qt"
     fi
@@ -38,6 +39,7 @@ build_package() {
                 return 1
             fi
             TARGET_ROOT=$mingw_root TARGET_QT=$qt "$driver" windows-x86_64 "$@" -DMMQT_STATIC=OFF
+            "$root/tools/bundle-mmarch.sh" "$variant"
             "$root/tools/package-windows.sh" "$root/dist/$variant" "$qt" "$mingw_root"
             return ;;
         linux-x64)
@@ -52,7 +54,7 @@ build_package() {
     (
         cd "$root/dist/$variant"
         test -s "bin/$binary"
-        files=("bin/$binary")
+        files=("bin/$binary" bin/mmarch)
         if [[ -d share ]]; then files+=(share); fi
         cmake -E tar cf "$archive" --format=zip -- "${files[@]}"
         cmake -E tar tf "$archive" | grep -Fx "bin/$binary"

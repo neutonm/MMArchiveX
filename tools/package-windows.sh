@@ -15,14 +15,14 @@ work=$(mktemp -d "$out/.windows-XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 bundle=$work/MMArchiveX
 mkdir "$bundle"
-cp "$install/bin/MMArchiveX.exe" "$root/THIRD_PARTY_NOTICES.md" "$root/LICENSE" "$bundle/"
+cp "$install/bin/MMArchiveX.exe" "$install/bin/mmarch.exe" "$root/THIRD_PARTY_NOTICES.md" "$root/LICENSE" "$bundle/"
 if [[ -d $install/share/licenses ]]; then cp -r "$install/share/licenses" "$bundle/"; fi
 
 plugins=$qt/plugins
 if [[ -d $qt/share/qt6/plugins ]]; then plugins=$qt/share/qt6/plugins; fi
 if [[ -d $qt/lib/qt6/plugins ]]; then plugins=$qt/lib/qt6/plugins; fi
 shopt -s nullglob
-declare -a queue=("$bundle/MMArchiveX.exe")
+declare -a queue=("$bundle/MMArchiveX.exe" "$bundle/mmarch.exe")
 for group in platforms multimedia imageformats iconengines styles tls networkinformation; do
     for file in "$plugins/$group/"*.dll; do
         name=${file##*/}

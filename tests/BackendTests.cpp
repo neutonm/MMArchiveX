@@ -4,7 +4,7 @@
 #include <QFileInfo>
 #include <QtEndian>
 #include <QTemporaryDir>
-#include <QStandardPaths>
+#include <QCoreApplication>
 #include "core/MMArchBackend.h"
 using namespace mmqt;
 namespace {
@@ -18,6 +18,24 @@ QByteArray readFile(const QString &path) {
 class BackendTests : public QObject {
     Q_OBJECT
 private slots:
+    void backendDiscovery() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+#ifdef Q_OS_WIN
+        const auto name = QStringLiteral("mmarch.exe");
+#else
+        const auto name = QStringLiteral("mmarch");
+#endif
+        const auto bundled = dir.filePath(name);
+        const auto custom = dir.filePath("custom-" + name);
+        for (const auto &path : {bundled, custom}) {
+            QVERIFY(writeFile(path, "test"));
+            QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        }
+        QCOMPARE(MMArchBackend::resolveExecutable({}, dir.path()), bundled);
+        QCOMPARE(MMArchBackend::resolveExecutable(dir.filePath("missing"), dir.path()), bundled);
+        QCOMPARE(MMArchBackend::resolveExecutable(custom, dir.path()), custom);
+    }
     void listing() {
         QCOMPARE(MMArchBackend::parseListing("items.txt\r\nNPCData.txt\r\n"), (QStringList{"items.txt", "NPCData.txt"}));
         QVERIFY(MMArchBackend::parseListing("").isEmpty());
@@ -150,7 +168,7 @@ esac
     }
     void sortLodFormats() {
         QFETCH(QString, type);
-        const auto cli = QStandardPaths::findExecutable("mmarch");
+        const auto cli = MMArchBackend::resolveExecutable({}, QCoreApplication::applicationDirPath());
         if (cli.isEmpty()) QSKIP("Requires mmarch");
         MMArchBackend backend(cli);
         QTemporaryDir dir;

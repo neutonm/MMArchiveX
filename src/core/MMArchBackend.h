@@ -7,6 +7,7 @@ namespace mmqt {
 class MMArchBackend final : public ArchiveBackend {
 public:
     explicit MMArchBackend(QString executable, std::shared_ptr<std::atomic_bool> cancel = {});
+    static QString resolveExecutable(const QString &configured, const QString &applicationDir);
     static QStringList backupFiles(const QString &archive,const QString &directory);
     Result execute(const Request &request) const override;
     static QStringList parseListing(const QByteArray &output);

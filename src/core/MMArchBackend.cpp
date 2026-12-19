@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QSaveFile>
 #include <QSet>
 #include <QTemporaryDir>
@@ -81,6 +82,15 @@ bool publish(const QString &source, const QString &destination, QString &error,
 }
 }
 MMArchBackend::MMArchBackend(QString executable,std::shared_ptr<std::atomic_bool> cancel) : executable_(std::move(executable)),cancel_(std::move(cancel)) {}
+QString MMArchBackend::resolveExecutable(const QString &configured, const QString &applicationDir) {
+    const QFileInfo custom(configured);
+    if (!configured.isEmpty() && custom.isAbsolute() && custom.isFile() && custom.isExecutable())
+        return configured;
+    // Resolve the package location on every launch: AppImage mounts are temporary.
+    const auto bundled = QStandardPaths::findExecutable("mmarch", {applicationDir});
+    return bundled.isEmpty() ? QStandardPaths::findExecutable("mmarch") : bundled;
+}
+
 QStringList MMArchBackend::backupFiles(const QString &archive,const QString &directory){
     const QFileInfo base(backupBase(archive,directory));QStringList out;const QRegularExpression pattern("^"+QRegularExpression::escape(base.fileName())+R"(\.\d{8}-\d{6}-\d{3}-[0-9a-fA-F]{8}\.bak$)");
     for(const auto &file:QDir(base.absolutePath()).entryInfoList(QDir::Files|QDir::NoSymLinks,QDir::Name|QDir::Reversed))if(pattern.match(file.fileName()).hasMatch())out<<file.absoluteFilePath();return out;

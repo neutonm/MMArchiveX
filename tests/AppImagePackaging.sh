@@ -15,6 +15,8 @@ for arch in aarch64 x86_64; do
     app=$work/$arch
     "$unpack" -o "$offset" -quiet -no-progress -processors 2 -d "$app" "$image"
     test -x "$app/AppRun"
+    test -x "$app/usr/bin/mmarch"
+    test -s "$app/usr/share/licenses/MMArchiveX/mmarch-LICENSE"
     test -s "$app/mmarchivex.desktop"
     test -s "$app/mmarchivex.svg"
     test -s "$app/usr/bin/qt.conf"
@@ -33,6 +35,13 @@ for arch in aarch64 x86_64; do
         if grep -F 'not found' "$work/imports"; then exit 1; fi
         grep -F "libQt6Core.so.6 => $app/" "$work/imports"
         "$image" --appimage-version
+        echo "mmarch round trip" > "$work/input.txt"
+        backend=$app/usr/bin/mmarch
+        "$backend" create test.lod mmiconslod "$work" "$work/input.txt"
+        [[ $("$backend" list "$work/test.lod") == input.txt ]]
+        mkdir "$work/extracted"
+        "$backend" extract "$work/test.lod" "$work/extracted"
+        cmp "$work/input.txt" "$work/extracted/input.txt"
     fi
     echo "$arch AppImage checks passed"
 done

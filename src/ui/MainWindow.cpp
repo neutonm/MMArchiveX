@@ -236,9 +236,9 @@ MainWindow::~MainWindow() {
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     buildUi();
     QSettings settings;
-    executable_ = settings.value("backend/path").toString();
+    executable_ = mmqt::MMArchBackend::resolveExecutable(settings.value("backend/path").toString(),
+                                                        QCoreApplication::applicationDirPath());
     editorExecutable_ = settings.value("editor/executable").toString();
-    if (executable_.isEmpty()) executable_ = QStandardPaths::findExecutable("mmarch");
     backup_->setChecked(settings.value("archive/backup", true).toBool());
     restoreGeometry(settings.value("window/geometry").toByteArray());restoreState(settings.value("window/state").toByteArray());
     connect(&watcher_, &QFutureWatcher<mmqt::Result>::finished, this, &MainWindow::finished);

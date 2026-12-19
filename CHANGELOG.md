@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MMArchiveX now sorts LOD directories automatically when saving edits. You can turn this off in Settings → Preferences → Archives.
+
 ## 1.0.0
 
 - Renamed MMArchiveQt to MMArchiveX; migrate previous preferences on first launch.

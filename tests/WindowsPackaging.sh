@@ -11,6 +11,7 @@ echo 'int value(void) { return 42; }' > lib.c
 echo 'int value(void); int main(void) { return value() != 42; }' > app.c
 "$cc" -shared lib.c -o qt/bin/Qt6Core.dll
 "$cc" app.c qt/bin/Qt6Core.dll -o install/bin/MMArchiveX.exe
+cp install/bin/MMArchiveX.exe install/bin/mmarch.exe
 "$cc" -shared lib.c -o mingw/bin/helper.dll
 "$cc" -shared app.c mingw/bin/helper.dll -o qt/plugins/platforms/qwindows.dll
 "$cc" -shared lib.c -o qt/plugins/multimedia/windowsmediaplugin.dll
@@ -18,7 +19,7 @@ pack=("$root/tools/package-windows.sh" install qt mingw output)
 BUILD_INSTALLER=${BUILD_INSTALLER:-0} "${pack[@]}"
 unzip -tq output/MMArchiveX-windows-x64.zip
 unzip -Z1 output/MMArchiveX-windows-x64.zip > contents
-for file in MMArchiveX.exe Qt6Core.dll helper.dll qt.conf platforms/qwindows.dll multimedia/windowsmediaplugin.dll; do
+for file in MMArchiveX.exe mmarch.exe Qt6Core.dll helper.dll qt.conf platforms/qwindows.dll multimedia/windowsmediaplugin.dll; do
     grep -Fxq "MMArchiveX/$file" contents
 done
 if [[ ${BUILD_INSTALLER:-0} == 1 ]]; then

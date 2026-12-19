@@ -46,6 +46,7 @@ def bundle(app, stage, arch, sysroot, qt):
     (usr / "bin").mkdir()
     executable = usr / "bin/MMArchiveX"
     shutil.copy2(stage / "bin/MMArchiveX", executable)
+    shutil.copy2(stage / "bin/mmarch", usr / "bin/mmarch")
     shutil.copytree(stage / "share", usr / "share")
     shutil.copy2(ROOT / "resources/mmarchivex.desktop", app)
     shutil.copy2(ROOT / "resources/mmarchivex.svg", app)
@@ -56,7 +57,7 @@ def bundle(app, stage, arch, sysroot, qt):
     subprocess.run(["patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/../lib", executable], check=True)
 
     sources = set()
-    queue = [executable]
+    queue = [executable, usr / "bin/mmarch"]
     for pattern in (
         "platforms/libqxcb.so", "platforms/libqwayland*.so", "platforms/libqoffscreen.so",
         "xcbglintegrations/*.so", "wayland-decoration-client/*.so",
